@@ -24,7 +24,7 @@ async function physicalPath(path) {
     return join(await physicalPath(dirname(resolve(path))), basename(path));
   }
 }
-async function outsideRepository(root, outDir) {
+export async function outsideRepository(root, outDir) {
   if (inside(await realpath(root), await physicalPath(outDir)))
     throw new Error('Output must be in a temporary directory outside the repository');
 }
