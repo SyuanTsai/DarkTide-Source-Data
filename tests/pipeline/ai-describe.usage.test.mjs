@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cleanTestEnv } from './test-env.mjs';
 import { ownedFixture } from '../fixtures/ai-describe/owned-fixture.mjs';
-import { temp, json, absent, root, publishedInput, response } from '../fixtures/ai-describe/helpers.mjs';
+import { json, absent, root, publishedInput, response } from '../fixtures/ai-describe/helpers.mjs';
 
 async function launch(t, mode, transport = 'anthropic', extra = []) {
   const dir = await ownedFixture(t), out = join(dir, 'out'), skill = join(dir, 'skill'), events = join(dir, 'events');
@@ -171,7 +171,9 @@ for (const [number, mode] of [[70, 'close-failure'], [71, 'write-failure']]) {
   // Scenario: Given real Client plus an offline FakeTransport, when cleanup or summary writing fails.
   // Purpose: save a counted attempt before close, and release transport even when saving fails.
   test(`InterT${number}_U6 Python ${mode} preserves count or releases transport`, runner, async t => {
-    const dir = await temp(), out = join(dir, 'out'), marker = join(dir, 'closed'), input = await publishedInput();
+    const dir = await ownedFixture(t), out = join(dir, 'out'), marker = join(dir, 'closed'), input = await publishedInput();
+    const stat = await lstat(dir, { bigint: true });
+    t.diagnostic(JSON.stringify({ fixture: { dir, parent: await realpath(dirname(dir)), dev: String(stat.dev), ino: String(stat.ino), directory: stat.isDirectory(), symlink: stat.isSymbolicLink() } }));
     await writeFile(join(dir, 'input.json'), JSON.stringify(input));
     await writeFile(join(dir, 'answer.json'), JSON.stringify(response(input)));
     const run = spawnSync('python', ['-B', 'tests/fixtures/ai-describe/close-offline.py', join(dir, 'input.json'), out, join(dir, 'answer.json'), marker, mode],
@@ -183,6 +185,7 @@ for (const [number, mode] of [[70, 'close-failure'], [71, 'write-failure']]) {
       const summary = await json(join(out, 'describe-summary.json'));
       assert.equal(summary.apiCalls, 1); assert.equal(summary.retries, 0);
     } else assert.ok(await absent(join(out, 'describe-summary.json')));
+    t.diagnostic(JSON.stringify({ python: { status: run.status, stdout: run.stdout, stderr: run.stderr, marker: await readFile(marker, 'utf8'), summary: mode === 'close-failure' ? await json(join(out, 'describe-summary.json')) : null, summaryAbsent: await absent(join(out, 'describe-summary.json')) } }));
   });
 }
 
