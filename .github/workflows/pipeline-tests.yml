@@ -20,6 +20,8 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/pipeline/
+      - name: Test Web deployment notification
+        run: node --test tests/pipeline/web-handoff.test.mjs
 
   notify-web:
     needs: test

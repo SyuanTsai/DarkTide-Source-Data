@@ -51,6 +51,9 @@ test('UnitT10_workflow gates notification and scopes token', () => {
   const text = workflow();
   assert.match(text, /pull_request:/); assert.match(text, /contents: read/);
   assert.match(text, /node --test tests\/pipeline\//);
+  const testJob = text.match(/^  test:\n([\s\S]*?)(?=^  [\w-]+:)/m);
+  assert.ok(testJob, 'missing test job');
+  assert.match(testJob[1], /^      - name: Test Web deployment notification\n        run: node --test tests\/pipeline\/web-handoff\.test\.mjs$/m);
   assert.match(text, /needs: test/);
   assert.match(text, /github\.event_name == 'push'/);
   assert.match(text, /github\.ref == 'refs\/heads\/main'/);
