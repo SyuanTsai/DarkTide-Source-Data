@@ -16,6 +16,38 @@ const json = async path => JSON.parse(await readFile(path, 'utf8'));
 const write = async (path, value) => writeFile(path, stringifyCanonical(value));
 export const defaultId = 'darktide:blessing:weapon_trait_bespoke_arc_rifle_p1_power_bonus_on_continuous_fire';
 
+function exactCallCount(source) {
+  if (typeof source !== 'string') return undefined;
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(source);
+  if (!match) return undefined;
+  const digits = (match[2] + (match[3] ?? '')).replace(/^0+/, '');
+  if (!digits) return 0;
+  if (match[1]) return undefined;
+  const significant = digits.replace(/0+$/, '');
+  if (significant !== '1') return undefined;
+  // Compare decimal exponents as text; never expand a power or allocate by its value.
+  const required = String((match[3]?.length ?? 0) - (digits.length - significant.length));
+  const exponent = match[4] ?? '0';
+  const magnitude = exponent.replace(/^[+-]/, '').replace(/^0+/, '') || '0';
+  const normalized = exponent.startsWith('-') && magnitude !== '0' ? '-' + magnitude : magnitude;
+  return normalized === required ? 1 : undefined;
+}
+async function runnerUsage(path, requireExactCount) {
+  const text = await readFile(path, 'utf8');
+  if (!requireExactCount) return JSON.parse(text);
+  const sources = new WeakMap();
+  const usage = JSON.parse(text, function (key, value, context) {
+    // The parser selects the effective key, including escaped and duplicate keys.
+    if (key === 'apiCalls' && typeof value === 'number') sources.set(this, context?.source);
+    return value;
+  });
+  const count = usage !== null && typeof usage === 'object' && Object.hasOwn(usage, 'apiCalls')
+    ? exactCallCount(sources.get(usage)) : undefined;
+  if (count === undefined) throw new Error('Invalid runner count');
+  usage.apiCalls = count;
+  return usage;
+}
+
 export function assertOfficialEffect(input, explanation) {
   assert.equal(typeof input.lockedEffect, 'string', 'Published proof requires a locked official effect');
   assert.equal(explanation.effect, input.lockedEffect, 'Official effect changed');
@@ -130,7 +162,7 @@ export async function prove(options) {
     }
     let usage;
     try {
-      usage = await json(join(out, 'runner/describe-summary.json'));
+      usage = await runnerUsage(join(out, 'runner/describe-summary.json'), transport === 'anthropic' && runner.started);
       if (transport === 'anthropic' && runner.started &&
           (!Number.isInteger(usage?.apiCalls) || ![0, 1].includes(usage.apiCalls))) throw new Error('Invalid runner count');
     } catch (error) {

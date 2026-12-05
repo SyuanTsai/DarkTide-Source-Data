@@ -12,9 +12,32 @@ else {
   if (mode.includes('zero')) usage.apiCalls = 0;
   if (mode === 'missing-key') delete usage.apiCalls;
   if (Object.hasOwn(invalid, mode)) usage.apiCalls = invalid[mode];
+  // Keep numeric tokens as text: Number/JSON.stringify would erase these regressions.
+  const raw = {
+    'raw-near-above': '"apiCalls":1.0000000000000001',
+    'raw-near-below': '"apiCalls":0.99999999999999999',
+    'raw-underflow': '"apiCalls":1e-400',
+    'raw-negative-underflow': '"apiCalls":-1e-400',
+    'raw-zero': '"apiCalls":0',
+    'raw-negative-zero': '"apiCalls":-0.000e999999999999999999999',
+    'raw-one': '"apiCalls":1',
+    'raw-decimal-one': '"apiCalls":1.0000',
+    'raw-exponent-one': '"apiCalls":10.00e-1',
+    'raw-balanced-one': '"apiCalls":0.00100e+3',
+    'raw-huge-exponent': '"apiCalls":1e999999999999999999999',
+    'raw-nested': '"apiCalls":1,"nested":{"apiCalls":1e-400}',
+    'raw-string': '"apiCalls":1,"text":"\\\"apiCalls\\\":1e-400"',
+    'raw-escaped-key': '"api\\u0043alls":1.0',
+    'raw-duplicate-valid': '"apiCalls":1e-400,"api\\u0043alls":1',
+    'raw-duplicate-invalid': '"apiCalls":1,"api\\u0043alls":1e-400',
+    'raw-duplicate-string': '"apiCalls":1,"apiCalls":"1"',
+    'raw-other-fields': '"apiCalls":1,"inputTokens":1.0000000000000001,"outputTokens":"unchanged"',
+  };
   if (!mode.includes('missing')) {
     if (mode === 'unreadable') mkdirSync(join(out, 'describe-summary.json'));
-    else writeFileSync(join(out, 'describe-summary.json'), mode === 'empty' ? '' : mode === 'bad-json' ? '{' : JSON.stringify(usage));
+    else writeFileSync(join(out, 'describe-summary.json'), Object.hasOwn(raw, mode)
+      ? '{"inputTokens":0,"outputTokens":0,"simulatedRequests":0,' + raw[mode] + '}'
+      : mode === 'empty' ? '' : mode === 'bad-json' ? '{' : JSON.stringify(usage));
     appendFileSync(process.env.TEST_USAGE_EVENTS, 'summary\n');
   } else if (mode === 'missing-key') writeFileSync(join(out, 'describe-summary.json'), JSON.stringify(usage));
   if (mode.includes('success')) {

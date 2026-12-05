@@ -56,6 +56,38 @@ for (const [number, mode, count] of [[40, 'known-zero', 0], [41, 'known-one', 1]
     if (mode.startsWith('late-error') && count !== null) assert.match(r.events, /spawn\nerror\nsummary\nclose\n/);
   });
 }
+for (const [i, mode] of ['raw-near-above', 'raw-near-below', 'raw-underflow', 'raw-negative-underflow',
+  'raw-huge-exponent', 'raw-duplicate-invalid', 'raw-duplicate-string'].entries()) {
+  // Scenario: Given raw JSON with an invalid effective top-level count, when a started runner closes.
+  // Purpose: reject original nonintegers even when binary floating point rounds them to zero or one.
+  test(`InterT46_R${i + 1} ${mode} raw count fails unknown`, async () => {
+    const r = await launch(mode);
+    const raw = await readFile(join(r.out, 'runner/describe-summary.json'), 'utf8');
+    assert.ok(raw.includes(mode.includes('near') ? (mode.endsWith('above') ? '1.0000000000000001' : '0.99999999999999999')
+      : mode === 'raw-duplicate-string' ? '"apiCalls":"1"' : mode === 'raw-huge-exponent' ? '1e999999999999999999999' : '1e-400'));
+    assert.equal(r.status, 1, r.stderr); assert.equal(r.summary.status, 'failed');
+    assert.equal(r.summary.apiCallsStatus, 'unknown'); assert.equal(r.summary.code, 'api_calls_unknown');
+    assert.equal(Object.hasOwn(r.summary, 'apiCalls'), false); assert.match(r.events, /spawn\n/);
+    assert.equal(r.summary.verifyResult, 'not-run');
+  });
+}
+for (const [i, mode, count] of [
+  [1, 'raw-zero', 0], [2, 'raw-negative-zero', 0], [3, 'raw-one', 1], [4, 'raw-decimal-one', 1],
+  [5, 'raw-exponent-one', 1], [6, 'raw-balanced-one', 1], [7, 'raw-nested', 1], [8, 'raw-string', 1],
+  [9, 'raw-escaped-key', 1], [10, 'raw-duplicate-valid', 1], [11, 'raw-other-fields', 1],
+]) {
+  // Scenario: Given equivalent exact counts or unrelated nested/string data, when the local runner fails.
+  // Purpose: preserve exact zero/one, last-key-wins semantics and ordinary JSON parsing of other fields.
+  test(`InterT47_R${i} ${mode} preserves known ${count} and ordinary JSON`, async () => {
+    const r = await launch(mode);
+    assert.equal(r.status, 1, r.stderr); assert.equal(r.summary.status, 'failed');
+    assert.equal(r.summary.apiCallsStatus, 'known'); assert.equal(r.summary.apiCalls, count);
+    assert.match(r.events, /spawn\n/);
+    if (mode === 'raw-other-fields') {
+      assert.equal(r.summary.inputTokens, 1); assert.equal(r.summary.outputTokens, 'unchanged');
+    }
+  });
+}
 // Scenario: Given otherwise valid published proof output, when the formal substitute reports zero or one.
 // Purpose: reject zero at the final success gate while proving synthetic one passes the same full path.
 test('InterT50_U4 formal success requires known one even when verification passes', async () => {
