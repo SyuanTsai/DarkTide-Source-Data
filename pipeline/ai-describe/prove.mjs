@@ -32,19 +32,46 @@ function exactCallCount(source) {
   const normalized = exponent.startsWith('-') && magnitude !== '0' ? '-' + magnitude : magnitude;
   return normalized === required ? 1 : undefined;
 }
+const auxiliaryKeys = ['inputTokens', 'outputTokens', 'simulatedRequests'];
+function exactAuxiliaryInteger(source, value) {
+  if (typeof source !== 'string' || !Number.isInteger(value) || value < 0) return undefined;
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(source);
+  if (!match) return undefined;
+  const digits = (match[2] + (match[3] ?? '')).replace(/^0+/, '');
+  if (!digits) return 0;
+  if (match[1]) return undefined;
+  const significant = digits.replace(/0+$/, '');
+  // BigInt(number) describes the actual integer, without expanding an untrusted exponent.
+  const integer = BigInt(value).toString(), expected = integer.replace(/0+$/, '');
+  const emitted = JSON.stringify(value).split(/[eE]/)[0].replace('.', '').replace(/^0+/, '').replace(/0+$/, '');
+  if (significant !== expected || emitted !== expected) return undefined;
+  const required = String((match[3]?.length ?? 0) - (digits.length - significant.length) + (integer.length - expected.length));
+  const exponent = match[4] ?? '0';
+  const magnitude = exponent.replace(/^[+-]/, '').replace(/^0+/, '') || '0';
+  const normalized = exponent.startsWith('-') && magnitude !== '0' ? '-' + magnitude : magnitude;
+  return normalized === required ? value : undefined;
+}
 async function runnerUsage(path, requireExactCount) {
   const text = await readFile(path, 'utf8');
   if (!requireExactCount) return JSON.parse(text);
   const sources = new WeakMap();
   const usage = JSON.parse(text, function (key, value, context) {
-    // The parser selects the effective key, including escaped and duplicate keys.
-    if (key === 'apiCalls' && typeof value === 'number') sources.set(this, context?.source);
+    // The parser selects effective own keys, including escaped and duplicate keys.
+    if (key === 'apiCalls' || auxiliaryKeys.includes(key)) {
+      let fields = sources.get(this);
+      if (!fields) { fields = {}; sources.set(this, fields); }
+      fields[key] = typeof value === 'number' ? context?.source : undefined;
+    }
     return value;
   });
-  const count = usage !== null && typeof usage === 'object' && Object.hasOwn(usage, 'apiCalls')
-    ? exactCallCount(sources.get(usage)) : undefined;
-  if (count === undefined) throw new Error('Invalid runner count');
-  usage.apiCalls = count;
+  if (usage === null || typeof usage !== 'object' || Array.isArray(usage)) return {};
+  const fields = sources.get(usage) ?? {};
+  const count = Object.hasOwn(usage, 'apiCalls') ? exactCallCount(fields.apiCalls) : undefined;
+  if (count === undefined) delete usage.apiCalls; else usage.apiCalls = count;
+  for (const key of auxiliaryKeys) {
+    const value = Object.hasOwn(usage, key) ? exactAuxiliaryInteger(fields[key], usage[key]) : undefined;
+    if (value === undefined) delete usage[key]; else usage[key] = value;
+  }
   return usage;
 }
 
@@ -160,9 +187,17 @@ export async function prove(options) {
       // Outside the agreed known/unknown boundary: preserve artifacts for investigation.
       throw Object.assign(new Error('Runner start state unconfirmed'), { code: 'runner_start_unconfirmed' });
     }
+    const formalStarted = transport === 'anthropic' && runner.started;
+    if (formalStarted) {
+      for (const key of auxiliaryKeys) delete summary[key];
+    }
     let usage;
     try {
       usage = await runnerUsage(join(out, 'runner/describe-summary.json'), transport === 'anthropic' && runner.started);
+      // Only independently proven fields may enter the formal summary.
+      if (formalStarted) {
+        for (const key of auxiliaryKeys) if (Object.hasOwn(usage, key)) summary[key] = usage[key];
+      }
       if (transport === 'anthropic' && runner.started &&
           (!Number.isInteger(usage?.apiCalls) || ![0, 1].includes(usage.apiCalls))) throw new Error('Invalid runner count');
     } catch (error) {
@@ -172,9 +207,13 @@ export async function prove(options) {
       }
       throw error;
     }
-    Object.assign(summary, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-      apiCalls: transport === 'anthropic' && runner.started ? usage.apiCalls : 0, simulatedRequests: usage.simulatedRequests });
+    if (formalStarted) summary.apiCalls = usage.apiCalls;
+    else Object.assign(summary, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+      apiCalls: 0, simulatedRequests: usage.simulatedRequests });
     if (runner.exitCode !== 0) { summary.code = usage.code; throw new Error('Runner failed'); }
+    if (formalStarted) {
+      assert.ok(auxiliaryKeys.slice(0, 2).every(key => Object.hasOwn(summary, key)), 'Missing proven token usage');
+    }
     const output = await json(join(out, 'runner/ai-output.json'));
     assert.deepEqual(schemas.validate('ai-output.schema.json', output).errors, []);
     assert.equal(output.id, id); assert.equal(output.inputHash, input.inputHash);

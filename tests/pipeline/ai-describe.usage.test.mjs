@@ -130,7 +130,7 @@ for (const [i, mode, count] of [
     assert.equal(r.summary.apiCallsStatus, 'known'); assert.equal(r.summary.apiCalls, count);
     assert.match(r.events, /spawn\n/);
     if (mode === 'raw-other-fields') {
-      assert.equal(r.summary.inputTokens, 1); assert.equal(r.summary.outputTokens, 'unchanged');
+      assert.equal(Object.hasOwn(r.summary, 'inputTokens'), false); assert.equal(Object.hasOwn(r.summary, 'outputTokens'), false);
     }
   });
 }
@@ -180,5 +180,53 @@ for (const [number, mode] of [[70, 'close-failure'], [71, 'write-failure']]) {
       const summary = await json(join(out, 'describe-summary.json'));
       assert.equal(summary.apiCalls, 1); assert.equal(summary.retries, 0);
     } else assert.ok(await absent(join(out, 'describe-summary.json')));
+  });
+}
+
+for (const [i, mode, count, values, code] of [
+  [1, 'aux-count-zero', 0, {}], [2, 'aux-count-one', 1, {}],
+  [3, 'aux-partial-timeout', 1, { inputTokens: 123 }, 'timeout'],
+  [4, 'aux-zero', 1, { inputTokens: 0, outputTokens: 0, simulatedRequests: 0 }],
+  [5, 'aux-invalid', 1, {}], [6, 'aux-near-integer', 1, {}],
+  [7, 'aux-unsafe-exact', 1, { inputTokens: 9007199254740992 }],
+  [8, 'aux-equivalent', 1, { inputTokens: 123, outputTokens: 0, simulatedRequests: 1 }],
+  [9, 'aux-effective-keys', 1, { inputTokens: 12 }],
+  [10, 'aux-invalid-count', null, { inputTokens: 12, outputTokens: 0, simulatedRequests: 7 }],
+  [11, 'aux-no-count', null, { inputTokens: 12, outputTokens: 0 }],
+  [12, 'missing', null, {}], [13, 'bad-json', null, {}], [14, 'unreadable', null, {}],
+  [15, 'aux-roundtrip', 1, { outputTokens: 1e21 }],
+]) {
+  // Scenario: Given a started offline formal substitute, when its current summary is incomplete or invalid.
+  // Purpose: Preserve independently proven counts and auxiliary values without initial zeros or rounded numbers.
+  test(`InterT48_A${i} ${mode} preserves only proven current usage`, async t => {
+    // Given / When: exercise the original CLI and real local child boundary.
+    const r = await launch(t, mode);
+    // Then: every field is checked for both ownership and value after disk serialization.
+    assert.equal(r.status, 1, r.stdout + r.stderr); assert.equal(r.summary.status, 'failed');
+    assert.equal(r.summary.apiCallsStatus, count === null ? 'unknown' : 'known');
+    assert.equal(Object.hasOwn(r.summary, 'apiCalls'), count !== null);
+    if (count !== null) assert.equal(r.summary.apiCalls, count);
+    assert.equal(r.summary.code, count === null ? 'api_calls_unknown' : code ?? 'proof_failed');
+    for (const key of ['inputTokens', 'outputTokens', 'simulatedRequests']) {
+      assert.equal(Object.hasOwn(r.summary, key), Object.hasOwn(values, key), key);
+      if (Object.hasOwn(values, key)) assert.equal(r.summary[key], values[key], key);
+    }
+    assert.match(r.events, /spawn\n/);
+  });
+}
+for (const [i, mode] of ['absent', 'invalid', 'near', 'output-absent', 'output-invalid', 'complete'].entries()) {
+  // Scenario: Given exit zero and otherwise valid full proof data, when token evidence is missing or illegal.
+  // Purpose: Require both proven tokens before passed; a complete valid summary remains successful.
+  test(`InterT49_A${i + 1} success ${mode} requires proven token evidence`, async t => {
+    // Given / When
+    const r = await launch(t, 'aux-success-' + mode);
+    // Then
+    assert.equal(r.status, mode === 'complete' ? 0 : 1, r.stdout + r.stderr);
+    assert.equal(r.summary.status, mode === 'complete' ? 'passed' : 'failed');
+    assert.equal(r.summary.apiCallsStatus, 'known'); assert.equal(r.summary.apiCalls, 1);
+    if (mode === 'complete') {
+      assert.equal(r.summary.inputTokens, 12); assert.equal(r.summary.outputTokens, 3);
+      assert.equal(r.summary.baseline.ids.length, 67);
+    } else assert.equal(r.summary.code, 'proof_failed');
   });
 }
