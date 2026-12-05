@@ -42,6 +42,7 @@ Client.call = observe_call
 def handle(request):
     evidence['requests'] += 1
     body = json.loads(request.content)
+    evidence['system'] = body['system']
     evidence['wireSchema'] = body['output_config']['format']['schema']
     evidence['requestSettings'] = dict(model=body['model'], maxTokens=body['max_tokens'],
                                        effort=body['output_config']['effort'])

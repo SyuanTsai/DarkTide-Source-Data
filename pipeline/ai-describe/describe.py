@@ -9,7 +9,8 @@ SYSTEM = """產生繁體中文遊戲說明，依 glossary 用語及官方中文�
 輸出 explanation 五節 effect、conditions、calculation、notes、extra 及 errata，可附 citations。
 item.official 中英官方原文逐字保留，不潤飾或換標點；有 lockedEffect 時 effect 逐字沿用。
 數字只能來自本次 item.values 與 source.valueSources，保留 citations 的 valueRefs 與 codeRefs。
-previous 僅供對照，不能當作本次事實。數值及正確說明相同時可保留。
+previous 僅供對照，不能當作本次事實。在保留真實機制與來源數值的前提下，清楚改述至少一個非 effect 節。
+不得將五節說明全部原樣回傳，也不得僅補空白、標點或無實質資訊的句子；其餘正確內容可保留。
 不得回傳 name、official、values、source 或其他說明以外的欄位。只輸出 schema 要求的 JSON。
 """
 

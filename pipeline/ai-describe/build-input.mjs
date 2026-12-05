@@ -1,7 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildAiInput, buildProvenance } from './lib/fixture.mjs';
+import { buildAiInput, buildProvenance, outsideRepository } from './lib/fixture.mjs';
 import { stringifyCanonical } from '../lib/canonical-json.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -19,9 +19,13 @@ try {
   const input = await buildAiInput({ root, ...options });
   const provenance = await buildProvenance({ root, id: options.id });
   const out = resolve(options.out);
+  await outsideRepository(root, out);
+  try { if ((await readdir(out)).length) throw new Error('Output directory must be new or empty'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const inputBytes = stringifyCanonical(input), provenanceBytes = stringifyCanonical(provenance);
   await mkdir(out, { recursive: true });
-  await writeFile(join(out, 'ai-input.json'), stringifyCanonical(input));
-  await writeFile(join(out, 'input-provenance.json'), stringifyCanonical(provenance));
+  await writeFile(join(out, 'ai-input.json'), inputBytes, { flag: 'wx' });
+  await writeFile(join(out, 'input-provenance.json'), provenanceBytes, { flag: 'wx' });
 } catch (error) {
   console.error(error.message);
   process.exitCode = 2;

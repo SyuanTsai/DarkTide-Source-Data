@@ -91,6 +91,10 @@ export async function prove(options) {
     if (!skillDir) throw new Error('Skill directory is required');
     await readFile(join(skillDir, 'packages/claude-runner/claude_runner/client.py'));
     const input = await buildAiInput({ root, id, translationPath: options.translationPath, translationCommit: options.translationCommit });
+    if (typeof input.lockedEffect !== 'string' || !input.lockedEffect.trim()) {
+      summary.code = 'locked_effect_required';
+      throw new Error('Published proof requires a locked official effect');
+    }
     const provenance = await buildProvenance({ root, id });
     summary.inputSource = provenance.inputSource;
     await write(join(out, 'ai-input.json'), input); await write(join(out, 'input-provenance.json'), provenance);

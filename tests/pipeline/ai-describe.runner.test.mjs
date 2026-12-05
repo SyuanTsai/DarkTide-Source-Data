@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { describe, describeSdk, response, publishedInput, json, absent, temp } from '../fixtures/ai-describe/helpers.mjs';
+import { makeCandidateAndExtract, makeSimulatedPrevious, runVerifyExplicit, failureSet } from '../../pipeline/ai-describe/lib/fixture.mjs';
+import { root } from '../fixtures/ai-describe/helpers.mjs';
 const runner = process.env.SYP365_SKILL_DIR ? {} : { skip: 'SYP365_SKILL_DIR is not configured' };
 // Scenario: Given validated input, when the real Client uses FakeTransport. Purpose: prove adoption and usage without an API.
 test('InterT10_D1 shared runner returns a schema-valid new explanation', runner, async () => {
@@ -69,6 +71,11 @@ test('InterT70_D7 actual SDK sends compatible nested schema and retains strict l
   assert.equal(r.status, 0, r.stderr);
   const { strictSchema: strict, wireSchema: wire } = r.capture;
   assertWireSchema(wire);
+  const system = JSON.stringify(r.capture.system);
+  assert.match(system, /清楚改述至少一個非 effect 節/);
+  assert.match(system, /不得將五節說明全部原樣回傳/);
+  assert.match(system, /空白、標點或無實質資訊/);
+  assert.doesNotMatch(system, /數值及正確說明相同時可保留/);
   const fields = wire.properties.items.items.properties, original = strict.properties.items.items.properties;
   assert.equal(strict.properties.items.maxItems, 1);
   assert.equal(original.explanation.properties.effect.minLength, 1);
@@ -94,6 +101,29 @@ test('InterT70_D7 actual SDK sends compatible nested schema and retains strict l
   assert.equal(summary.status, 'passed'); assert.equal(summary.retries, 0);
   assert.equal(summary.apiCalls, 1); assert.equal(summary.simulatedRequests, 0);
   t.diagnostic(`offline SDK schema evidence: ${join(r.dir, 'schema-capture.json')}`);
+});
+
+// Scenario: Given a faithful rephrasing of the primary conditions, when the real SDK substitute and verify run.
+// Purpose: demonstrate that substantive new wording can be adopted without altering official effect or failure baseline.
+test('InterT75_D7 faithful SDK paraphrase is adopted by existing verify', runner, async () => {
+  const input = await publishedInput(), answer = response(input);
+  answer.items[0].explanation.conditions = '持續使用這把武器射擊會依連射計數累積威力；裝填期間增益不生效。';
+  for (const citation of answer.items[0].citations ?? [])
+    if (citation.section === 'conditions') citation.text = answer.items[0].explanation.conditions;
+  const r = await describeSdk(input, answer); assert.equal(r.status, 0, r.stderr);
+  const output = await json(join(r.out, 'ai-output.json'));
+  const candidate = { ...input.item, explanation: { ...output.explanation, effectOrigin: 'official' }, errata: output.errata,
+    ...(output.citations === undefined ? {} : { citations: output.citations }) };
+  const dir = await temp(), dirs = await makeCandidateAndExtract({ root, outDir: dir, replaceItem: candidate });
+  dirs.previousDir = await makeSimulatedPrevious({ root, outDir: dir });
+  const translationPath = join(dir, 'Translation.md'); await writeFile(translationPath, '');
+  const verified = await runVerifyExplicit({ root, dirs, translationPath });
+  assert.equal(verified.exitCode, 0); assert.equal(verified.report.items.find(x => x.id === input.id).decision, 'pass');
+  assert.equal(failureSet(verified.report).sha256, 'ab64997997204585726c00114ced6063594e30fb2fb67f591df856cf8b577710');
+  const final = (await json(join(dirs.outDir, 'data', input.gameVersion, 'blessings.json'))).items.find(x => x.id === input.id);
+  assert.deepEqual(final.explanation, candidate.explanation);
+  assert.notEqual(final.explanation.conditions, input.previous.explanation.conditions);
+  assert.equal(final.explanation.effect, input.lockedEffect);
 });
 
 const invalidSdkResponses = [
