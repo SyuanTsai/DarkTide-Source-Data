@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 SYSTEM = """產生繁體中文遊戲說明，依 glossary 用語及官方中文優先。
@@ -11,6 +12,47 @@ item.official 中英官方原文逐字保留，不潤飾或換標點；有 locke
 previous 僅供對照，不能當作本次事實。數值及正確說明相同時可保留。
 不得回傳 name、official、values、source 或其他說明以外的欄位。只輸出 schema 要求的 JSON。
 """
+
+
+def provider_schema(schema):
+    """Copy an inlined task schema into the provider's supported subset.
+
+    Local validation continues to enforce every original constraint. Property
+    names are data: only actual schema nodes have their keywords transformed.
+    """
+    supported = {'type', 'required', 'additionalProperties', 'enum', 'const',
+                 'description', 'title', 'pattern'}
+    result, constraints = {}, {}
+    for key, value in schema.items():
+        if key == 'properties':
+            result[key] = {name: provider_schema(child) for name, child in value.items()}
+        elif key == 'items':
+            result[key] = provider_schema(value)
+        elif key == 'minItems' and value in (0, 1):
+            result[key] = value
+        elif key in supported:
+            # These values contain no child schemas; copy lists as well.
+            result[key] = json.loads(json.dumps(value))
+        else:
+            constraints[key] = value
+    if constraints:
+        result['description'] = (result.get('description', '') +
+            '\nMust also satisfy these locally validated constraints: ' +
+            json.dumps(constraints, ensure_ascii=False, separators=(',', ':'))).strip()
+    return result
+
+
+class ProviderSchemaTransport:
+    """Adapt only the wire request, preserving the Client's strict schema."""
+
+    def __init__(self, transport):
+        self.transport = transport
+
+    def send(self, request):
+        return self.transport.send(replace(request, schema=provider_schema(request.schema)))
+
+    def close(self):
+        self.transport.close()
 
 
 def main():
@@ -82,7 +124,8 @@ def main():
             if os.environ.get('GITHUB_ACTIONS') != 'true' or not os.environ.get('ANTHROPIC_API_KEY'):
                 raise ValueError('actions_required')
             from claude_runner.transport_anthropic import AnthropicTransport
-            transport = AnthropicTransport(os.environ['ANTHROPIC_API_KEY'], timeout=args.timeout)
+            transport = ProviderSchemaTransport(
+                AnthropicTransport(os.environ['ANTHROPIC_API_KEY'], timeout=args.timeout))
         result = Client(transport, args.model, {'translator': 'medium'}, args.max_tokens, (), usage).call(
             'translator', SYSTEM, data, schema, [data['id']])
         item = result.items[data['id']]

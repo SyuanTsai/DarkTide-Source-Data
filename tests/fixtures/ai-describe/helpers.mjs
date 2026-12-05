@@ -24,3 +24,17 @@ export async function describe(input, answer, { skillDir = process.env.SYP365_SK
   return { ...run, out, dir };
 }
 export async function publishedInput() { return buildAiInput({ root, id }); }
+
+export async function describeSdk(input, answer) {
+  const dir = await temp(), out = join(dir, 'out'), capture = join(dir, 'schema-capture.json');
+  await writeFile(join(dir, 'input.json'), JSON.stringify(input));
+  await writeFile(join(dir, 'response.json'), JSON.stringify(answer));
+  const env = { ...cleanTestEnv(), APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
+    PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(process.env.SYP365_SKILL_DIR, 'packages/claude-runner'),
+    GITHUB_ACTIONS: 'true', ANTHROPIC_API_KEY: 'offline-test-key' };
+  const run = spawnSync('python', ['-B', 'tests/fixtures/ai-describe/sdk-offline.py',
+    join(dir, 'input.json'), out, join(dir, 'response.json'), capture],
+    { cwd: root, env, encoding: 'utf8', windowsHide: true });
+  // Preserve Python's dependency/configuration error for the test assertion.
+  return { ...run, out, dir, capture: await absent(capture) ? null : await json(capture) };
+}
