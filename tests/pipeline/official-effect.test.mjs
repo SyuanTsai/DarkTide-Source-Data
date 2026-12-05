@@ -1,3 +1,4 @@
+import { officialPercentageFixture } from '../fixtures/official-effect.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { expandOfficialEffect, effectTaskFor } from '../../pipeline/lib/official-effect.mjs';
@@ -75,14 +76,14 @@ test('UnitT50_description indexes resolve without substituting across sections',
 
 // Scenario: both origin policies and other categories compose. Purpose: prevent AI effect changes or origin injection into unsupported data.
 test('UnitT60_candidate locks complete effects and labels translations only in schema 1.1.0 skills and blessings', () => {
-  const i={...item('傷害{power:%s}',{power:{value:15}}),key:'test'},formats=meta({power:format('percentage')});
+  const { item: i, formats, extract } = officialPercentageFixture();
   const inputHash='0'.repeat(64),run={gameVersion:'1.13.4',sourceCommit:'a'.repeat(40),textBatch:'1',items:{[i.id]:{category:'skills',change:'added',inputHash}}};
   const output={schemaVersion:'1.0.0',id:i.id,inputHash,explanation:{effect:'AI改寫',conditions:'',calculation:'',notes:'',extra:''},errata:[]};
   const build=(zh,category='skills',schemaVersion='1.1.0')=>{
     const current={...i,official:{...i.official,zh}};
     const task=schemaVersion==='1.1.0' && ['skills','blessings'].includes(category)?effectTaskFor(current,undefined,formats):undefined;
     const hash=inputHashFor(category,'added',current,undefined,task);
-    return composeCandidate({category,run:{...run,items:{[i.id]:{...run.items[i.id],category,inputHash:hash}}},extract:{status:'ok',schemaVersion,items:[current],effectFormats:{[i.id]:formats}},outputs:{[i.id]:{...output,inputHash:hash}}}).items[0];
+    return composeCandidate({category,run:{...run,items:{[i.id]:{...run.items[i.id],category,inputHash:hash}}},extract:{...extract,schemaVersion,items:[current]},outputs:{[i.id]:{...output,inputHash:hash}}}).items[0];
   };
   assert.equal(build(i.official.zh).explanation.effect,'傷害15%');assert.equal(build(i.official.zh).explanation.effectOrigin,'official');
   assert.equal(build(null).explanation.effect,'AI改寫');assert.equal(build(null).explanation.effectOrigin,'unofficial-translation');

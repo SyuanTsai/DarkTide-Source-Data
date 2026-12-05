@@ -11,20 +11,21 @@ const old = { gameVersion: '1.1.0', sourceCommit: 'b'.repeat(40), textBatch: 'ba
 const json = async (path, value) => writeFile(path, stringifyCanonical(value));
 const strip = ({ explanation, errata, ...item }) => item;
 const fakeExec = () => { throw new Error('測試禁止執行外部指令'); };
-export async function verifyFixture() {
+export async function verifyFixture({ textBatch = meta.textBatch } = {}) {
+  const currentMeta = { ...meta, textBatch };
   const root = await mkdtemp(join(tmpdir(), 'verify-test-'));
   const dirs = Object.fromEntries(['candidate', 'extract', 'previous', 'out'].map((k) => [k, join(root, k)]));
   for (const dir of Object.values(dirs)) await mkdir(dir);
   const data = {}, previous = {}, extracts = {};
   for (const c of CATEGORIES) {
     const sample = JSON.parse(await readFile(new URL(`../../../pipeline/schema/examples/0.0.0-example/${c}.json`, import.meta.url), 'utf8'));
-    data[c] = { ...sample, ...meta, items: Array.from({ length: 3 }, (_, n) => {
+    data[c] = { ...sample, ...currentMeta, items: Array.from({ length: 3 }, (_, n) => {
       const item = structuredClone(sample.items[0]);
       item.id = `darktide:${{ skills: 'skill', weapons: 'weapon', blessings: 'blessing', terms: 'term' }[c]}:test_${n}`;
       item.key = `test_${n}`;
       item.name = { origin: 'official', en: `Example ${n}`, zh: `範例${n}` };
-      item.source.commit = meta.sourceCommit;
-      item.source.text.batch = meta.textBatch;
+      item.source.commit = currentMeta.sourceCommit;
+      item.source.text.batch = currentMeta.textBatch;
       item.official = { en: null, zh: null };
       item.errata = [];
       item.values.params = { bonus: { value: 0.25 }, dynamic: { value: null, unknown: 'DYNAMIC_VALUE' } };
@@ -44,7 +45,7 @@ export async function verifyFixture() {
     extracts[c] = { category: c, status: 'ok', reason: null, items: structuredClone(data[c].items.map(strip)) };
   }
   const versionInfo = join(root, 'version.json'), translation = join(root, 'Translation.md');
-  await json(versionInfo, { ...meta, sourceGameVersion: meta.gameVersion, textGameVersion: meta.gameVersion });
+  await json(versionInfo, { ...currentMeta, sourceGameVersion: currentMeta.gameVersion, textGameVersion: currentMeta.gameVersion });
   await writeFile(translation, '# 譯名\n');
   const options = { root, candidateDir: dirs.candidate, extractDir: dirs.extract, previousDir: dirs.previous,
     versionInfo, translation, outDir: dirs.out, issues: 'dry-run', modsCommit: 'c'.repeat(40), exec: fakeExec };

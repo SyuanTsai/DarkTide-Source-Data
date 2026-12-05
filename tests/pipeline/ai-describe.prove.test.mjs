@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertOfficialEffect, assertRetained, assertRunsMatch } from '../../pipeline/ai-describe/prove.mjs';
+import { assertOfficialEffect, assertRetained, assertRunsMatch, parse, defaultId } from '../../pipeline/ai-describe/prove.mjs';
 // Scenario: Given published locking policy, when text or origin changes. Purpose: independently protect the outer lock.
 test('UnitT10_P1 published effect and origin changes are rejected', () => {
   const input = { lockedEffect: '官方效果' };
@@ -39,4 +39,16 @@ test('UnitT40_P4 numeric drill changes one cited value without changing referenc
   assert.equal(item.explanation.conditions, '條件'); assert.equal(item.explanation.effect, '官方10%');
   assert.deepEqual(item.citations[0], { ...input.previous.citations[0], text: item.explanation.calculation });
   assert.equal(input.previous.explanation.calculation, '最大10%，最低1次');
+});
+
+// Scenario: Given explicit malformed IDs, when parsing CLI arguments. Purpose: reject before output preparation, Skill loading or lookup.
+test('UnitT50_P5 parser rejects malformed IDs and preserves defaults and valid multi-part IDs', () => {
+  // Given / When / Then
+  for (const id of ['invalid', 'darktide:skill:bad/value', 'darktide:skill:', 'darktide:other:test'])
+    assert.throws(() => parse(['--out', 'unused', '--id', id]), /Invalid arguments/, id);
+  assert.equal(parse(['--out', 'unused']).id ?? defaultId, defaultId);
+  for (const category of ['skill', 'weapon', 'blessing', 'term']) {
+    const id = `darktide:${category}:part_one.two:three-four`;
+    assert.equal(parse(['--out', 'unused', '--id', id]).id, id);
+  }
 });

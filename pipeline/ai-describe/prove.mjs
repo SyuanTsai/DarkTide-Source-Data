@@ -10,6 +10,7 @@ import { CATEGORIES, checkDataFile } from '../lib/data-files.mjs';
 import { loadSchemas } from '../lib/json-schema.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const schemas = loadSchemas(join(root, 'pipeline/schema'));
+const idPattern = new RegExp(JSON.parse(await readFile(join(root, 'pipeline/schema/ai-input.schema.json'), 'utf8')).properties.id.pattern, 'u');
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
 const write = async (path, value) => writeFile(path, stringifyCanonical(value));
 export const defaultId = 'darktide:blessing:weapon_trait_bespoke_arc_rifle_p1_power_bonus_on_continuous_fire';
@@ -162,7 +163,7 @@ export function parse(args) {
     if (!key || Object.hasOwn(options, key) || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error('Invalid arguments');
     options[key] = args[++i];
   }
-  if (!options.out || (options.transport && !['fake', 'anthropic'].includes(options.transport)) ||
+  if ((options.id !== undefined && !idPattern.test(options.id)) || !options.out || (options.transport && !['fake', 'anthropic'].includes(options.transport)) ||
       (options.maxTokens && (!/^\d+$/.test(options.maxTokens) || +options.maxTokens < 1 || +options.maxTokens > 8192)) ||
       (options.timeout && options.timeout !== '300') ||
       (options.translationCommit && (!options.translationPath || !/^[0-9a-f]{40}$/i.test(options.translationCommit)))) throw new Error('Invalid arguments');
