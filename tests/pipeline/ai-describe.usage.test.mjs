@@ -35,7 +35,9 @@ test('InterT80_L1 usage launch child records its owned root', { skip: !process.e
 // Scenario: Given old, adjacent, audit and staging data, when each usage child test ends.
 // Purpose: Reclaim only the current identified root after success and assertion failure.
 for (const [number, mode] of [[81, 'success'], [82, 'assertion']]) test(`InterT${number}_L2 usage launch ${mode} teardown preserves surrounding data`, async t => {
-  const parent = await temp();
+  const parent = await ownedFixture(t);
+  const outerStat = await lstat(parent, { bigint: true });
+  t.diagnostic(JSON.stringify({ outer: { dir: parent, parent: await realpath(dirname(parent)), dev: String(outerStat.dev), ino: String(outerStat.ino), directory: outerStat.isDirectory(), symlink: outerStat.isSymbolicLink() } }));
   const names = ['ai-proof-old', 'adjacent', 'audit', '.build-input-staging'];
   for (const name of names) {
     await mkdir(join(parent, name)); await writeFile(join(parent, name, 'marker'), name);
@@ -48,10 +50,11 @@ for (const [number, mode] of [[81, 'success'], [82, 'assertion']]) test(`InterT$
       cwd: root, env: { ...cleanTestEnv(), TEMP: parent, TMP: parent, TEST_USAGE_FIXTURE_MODE: mode, TEST_USAGE_FIXTURE_RECORD: record },
       encoding: 'utf8', windowsHide: true, timeout: 180000,
     });
+    if (process.env.FIX13_OBSERVE) t.diagnostic(JSON.stringify({ innerStdout: r.stdout }));
     assert.equal(r.status, mode === 'success' ? 0 : 1, r.stdout + r.stderr);
     if (mode === 'assertion') {
       assert.match(r.stderr, /usage-fixture-phase: assertion/);
-      assert.match(r.stdout, /expected usage fixture assertion failure/);
+      assert.match(r.stdout, /AssertionError.*expected usage fixture assertion failure/);
     } else assert.doesNotMatch(r.stderr, /usage-fixture-phase: assertion/);
     const proof = await json(record);
     t.diagnostic(JSON.stringify({ mode, status: r.status, stderr: r.stderr, proof, before, after: await Promise.all(names.map(digest)) }));
