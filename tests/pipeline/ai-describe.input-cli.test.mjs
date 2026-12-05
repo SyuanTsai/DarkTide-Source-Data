@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync, cleanTestEnv } from './test-env.mjs';
@@ -52,14 +52,53 @@ test('InterT30_I3 build-input accepts external new and empty directories with st
     assert.equal((await json(join(out, 'input-provenance.json'))).inputSource, 'published-data@1.13.4');
   }
 });
-// Scenario: Given a competing file appearing after output validation, when the CLI attempts its first write.
-// Purpose: exclusive creation must fail visibly, preserve the new sentinel, and leave no second artifact.
-test('InterT40_I4 build-input exclusive creation preserves a racing output file', async () => {
-  const { dir, repo } = await fixture(), out = join(dir, 'race');
-  const r = launch(process.execPath, ['--import', pathToFileURL(join(root, 'tests/fixtures/ai-describe/input-race.mjs')).href,
+function injected(repo, out, overrides) {
+  return launch(process.execPath, ['--import', pathToFileURL(join(root, 'tests/fixtures/ai-describe/input-race.mjs')).href,
     'pipeline/ai-describe/build-input.mjs', '--id', id, '--out', out],
-    { cwd: repo, encoding: 'utf8', windowsHide: true, env: { ...cleanTestEnv(), TEST_RACE_OUT: out } });
-  assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /EEXIST/);
-  assert.equal(await readFile(join(out, 'ai-input.json'), 'utf8'), 'racing sentinel');
-  assert.deepEqual(await readdir(out), ['ai-input.json']);
+    { cwd: repo, encoding: 'utf8', windowsHide: true, env: { ...cleanTestEnv(), TEST_RACE_OUT: out, ...overrides } });
+}
+for (const [number, name] of [['40', 'ai-input.json'], ['45', 'input-provenance.json']]) {
+  // Scenario: Given an empty external directory, when another writer exclusively creates either target after validation.
+  // Purpose: return exit 2, preserve competing bytes, and roll back only this invocation's acquired paths.
+  test(`InterT${number}_I4 Given racing ${name} When acquiring outputs Then preserve competitor without residue`, async () => {
+    const { dir, repo } = await fixture(), out = join(dir, 'race');
+    const r = injected(repo, out, { TEST_RACE_NAME: name });
+    assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /EEXIST/);
+    assert.equal(await readFile(join(out, name), 'utf8'), 'racing sentinel');
+    assert.deepEqual(await readdir(out), [name]);
+  });
+}
+// Scenario: Given two acquired outputs, when the second write fails and another file has appeared.
+// Purpose: remove both owned files, preserve unrelated bytes, and keep the original exit and error.
+test('InterT50_I5 Given two acquired outputs When writing fails Then remove owned files only', async () => {
+  const { dir, repo } = await fixture(), out = join(dir, 'failure');
+  const r = injected(repo, out, { TEST_FAILURE: 'write' });
+  assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /injected write failure/);
+  assert.deepEqual(await readdir(out), ['unrelated.bin']);
+  assert.equal(await readFile(join(out, 'unrelated.bin'), 'utf8'), 'other process');
+});
+for (const [number, mode] of [['60', 'replace'], ['65', 'link'], ['70', 'unknown']]) {
+  // Scenario: Given a write failure, when an acquired path is replaced, linked, or cannot be identified.
+  // Purpose: fail conservatively with a cleanup diagnostic; never unlink a path whose ownership is uncertain.
+  test(`InterT${number}_I6 Given ${mode} ownership When writing fails Then preserve uncertain file and report`, async () => {
+    const { dir, repo } = await fixture(), out = join(dir, 'failure');
+    const r = injected(repo, out, { TEST_FAILURE: mode });
+    assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /injected write failure/);
+    assert.match(r.stderr, /Cleanup.*ai-input.json.*ownership/i);
+    assert.deepEqual((await readdir(out)).sort(), ['ai-input.json', 'unrelated.bin']);
+    assert.equal(await readFile(join(out, 'unrelated.bin'), 'utf8'), 'other process');
+    if (mode === 'replace') assert.equal(await readFile(join(out, 'ai-input.json'), 'utf8'), 'replacement sentinel');
+    if (mode === 'link') {
+      assert.ok((await lstat(join(out, 'ai-input.json'))).isSymbolicLink());
+      assert.equal(await readFile(join(dir, 'external', 'external.bin'), 'utf8'), 'external sentinel');
+    }
+  });
+}
+// Scenario: Given successful writes, when closing a handle reports a failure.
+// Purpose: keep exit 2 and close/recover both known owned paths even at the final operation boundary.
+test('InterT80_I7 Given written outputs When closing fails Then recover both owned files', async () => {
+  const { dir, repo } = await fixture(), out = join(dir, 'failure');
+  const r = injected(repo, out, { TEST_FAILURE: 'close' });
+  assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /injected close failure/);
+  assert.deepEqual(await readdir(out), []);
 });
