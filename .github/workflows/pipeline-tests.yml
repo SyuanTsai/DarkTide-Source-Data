@@ -50,6 +50,7 @@ jobs:
           } elseif ($LASTEXITCODE -ne 0) {
             throw "Unable to compare push endpoints (git exit $LASTEXITCODE)."
           }
+          $global:LASTEXITCODE = 0
       - name: Notify Web
         if: steps.changes.outputs.changed == 'true'
         shell: pwsh

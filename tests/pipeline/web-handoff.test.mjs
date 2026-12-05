@@ -35,11 +35,13 @@ function block(id) {
   return match[1].replace(/^          /gm, '');
 }
 function runBlock(dir, script, overrides = {}) {
-  return command('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], { cwd: dir, env: { ...env(), ...overrides } });
+  const file = join(dir, 'actions-step.ps1');
+  writeFileSync(file, `$ErrorActionPreference = 'stop'\n${script}\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n`);
+  return command('pwsh', ['-NoProfile', '-NonInteractive', '-File', file], { cwd: dir, env: { ...env(), ...overrides } });
 }
-function detect(dir, before, after) {
+function detect(dir, before, after, prelude = '') {
   const output = join(dir, 'output.txt');
-  const result = runBlock(dir, block('Detect data changes'), { BEFORE: before, AFTER: after, GITHUB_OUTPUT: output });
+  const result = runBlock(dir, `${prelude}\n${block('Detect data changes')}`, { BEFORE: before, AFTER: after, GITHUB_OUTPUT: output });
   return { ...result, output: (() => { try { return readFileSync(output, 'utf8'); } catch { return ''; } })() };
 }
 
@@ -118,6 +120,20 @@ test('InterT40_invalid or unavailable endpoints fail closed', () => {
         assert.notEqual(result.status, 0, `${before} ${after}`); assert.doesNotMatch(result.output, /changed=true/);
       }
     }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Scenario: The Git comparison returns an error after both commits are verified.
+// Purpose: A comparison failure must fail the Actions step and never request dispatch.
+test('InterT45_diff error fails the Actions wrapper', () => {
+  const dir = fixture();
+  try {
+    const head = git(dir, 'rev-parse', 'HEAD');
+    const prelude = `$realGit = (Get-Command git -CommandType Application | Select-Object -First 1).Source\nfunction git { if ($args[0] -eq 'diff') { $global:LASTEXITCODE = 2; return }; & $realGit @args }`;
+    const result = detect(dir, head, head, prelude);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.output, /changed=true/);
+    assert.match(result.stderr, /Unable to compare push endpoints/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
