@@ -128,7 +128,7 @@
    $artifactPaths += @('skills', 'weapons', 'blessings', 'terms' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
    Invoke-Git add -- @artifactPaths
    ```
-7. 部署：不需要你操作；Web 的 CI 會讀取 Source-Data 這次的 commit 建置並部署。
+7. 部署：Source-Data 的 main push 含 `data/` 資料內容異動且 pipeline tests 通過後，會通知 Web 使用該次 push 的完整 commit 建置；純文件變更不通知。Web 通過相容性把關後才部署。回滾可使用 Web 的 `Deploy pinned Source-Data to Cloudflare` 手動入口指定舊的完整 commit SHA。
 8. 回報：在這個對話中用以下格式回報，然後結束。
 
 ```
