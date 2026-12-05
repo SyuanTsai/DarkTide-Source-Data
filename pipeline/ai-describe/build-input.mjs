@@ -1,4 +1,5 @@
 import * as filesystem from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAiInput, buildProvenance, outsideRepository } from './lib/fixture.mjs';
@@ -74,4 +75,10 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+let directlyExecuted = false;
+if (process.argv[1]) {
+  try {
+    directlyExecuted = realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url));
+  } catch { /* An importer's entry may be absent or unresolvable. */ }
+}
+if (directlyExecuted) await main();

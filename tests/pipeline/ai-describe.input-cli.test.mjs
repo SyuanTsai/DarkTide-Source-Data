@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, toNamespacedPath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync as launch } from 'node:child_process';
 import { spawnSync, cleanTestEnv } from './test-env.mjs';
@@ -22,6 +22,16 @@ async function publish(...args) {
   return publishOutputs(...args);
 }
 const documents = [['ai-input.json', 'input bytes'], ['input-provenance.json', 'provenance bytes']];
+async function entrances(dir, repo) {
+  const script = join(repo, 'pipeline/ai-describe/build-input.mjs');
+  if (process.platform === 'win32') return [script, toNamespacedPath(script)];
+  const link = join(dir, 'entry.mjs');
+  await fs.symlink(script, link);
+  return [script, link];
+}
+function invoke(repo, script, args) {
+  return spawnSync(process.execPath, [script, ...args], { cwd: repo, encoding: 'utf8', windowsHide: true });
+}
 // Scenario: Given logical and physical repository paths, When invoking the CLI.
 // Purpose: Then reject before any writes through a repository junction.
 test('InterT10_I1 build-input rejects repository and junction paths without writes', async () => {
@@ -156,6 +166,54 @@ for (const [number, failure] of [['40', 'write'], ['50', 'close'], ['60', 'renam
     assert.ok((await fs.readdir(join(dir, staged[0]))).includes('ai-input.json'));
   });
 }
+// Scenario: Given normal and physically equivalent entry paths, When directly launching each CLI.
+// Purpose: Then both publish exactly the same two documents with successful, silent exits.
+test('InterT70_E1 equivalent direct entries publish identical documents', async () => {
+  const { dir, repo } = await fixture(), paths = await entrances(dir, repo), outputs = [];
+  assert.notEqual(paths[0], paths[1]);
+  for (const [index, script] of paths.entries()) {
+    const out = join(dir, `out-${index}`), r = invoke(repo, script, ['--id', id, '--out', out]);
+    assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
+    assert.deepEqual((await fs.readdir(out)).sort(), documents.map(([name]) => name));
+    outputs.push(await Promise.all(documents.map(([name]) => fs.readFile(join(out, name)))));
+  }
+  assert.deepEqual(outputs[1], outputs[0]);
+  assert.deepEqual((await fs.readdir(dir)).sort(), [...(process.platform === 'win32' ? [] : ['entry.mjs']), 'out-0', 'out-1', 'repository']);
+});
+// Scenario: Given an existing target or missing required arguments, When launching both equivalent entries.
+// Purpose: Then return the same exit 2 diagnostic without changing target or surrounding entries.
+test('InterT75_E2 equivalent direct entries preserve error diagnostics and existing content', async () => {
+  const { dir, repo } = await fixture(), paths = await entrances(dir, repo), out = join(dir, 'existing');
+  await fs.mkdir(out); await fs.writeFile(join(out, 'marker'), 'unchanged bytes');
+  const before = await fs.readdir(dir), metadata = await fs.lstat(out, { bigint: true });
+  for (const args of [[], ['--id', id, '--out', out]]) {
+    const results = paths.map(script => invoke(repo, script, args));
+    for (const r of results) {
+      assert.equal(r.status, 2, r.stderr); assert.equal(r.stdout, '');
+      assert.match(r.stderr, args.length ? /Output path already exists/ : /Required: --id/);
+    }
+    assert.equal(results[1].stderr, results[0].stderr);
+  }
+  assert.deepEqual(await fs.readdir(dir), before);
+  assert.equal((await fs.lstat(out, { bigint: true })).ino, metadata.ino);
+  assert.deepEqual(await fs.readdir(out), ['marker']);
+  assert.equal(await fs.readFile(join(out, 'marker'), 'utf8'), 'unchanged bytes');
+});
+// Scenario: Given a separate importer or absent/unresolvable argv with valid CLI options, When importing the module.
+// Purpose: Then expose publishOutputs without running the CLI, emitting diagnostics or creating output/staging.
+test('InterT80_E3 imports expose publishOutputs without CLI side effects', async () => {
+  const { dir, repo } = await fixture(), out = join(dir, 'out'), importer = join(repo, 'importer.mjs');
+  const url = pathToFileURL(join(repo, 'pipeline/ai-describe/build-input.mjs')).href;
+  for (const argv of ['original', 'missing', 'unresolvable']) {
+    await fs.writeFile(importer, `${argv === 'missing' ? 'delete process.argv[1];' : argv === 'unresolvable' ? "process.argv[1] = 'missing-entry.mjs';" : ''}
+const module = await import(${JSON.stringify(url)});
+if (typeof module.publishOutputs !== 'function') throw new Error('missing export');
+`);
+    const before = await fs.readdir(dir), r = invoke(repo, importer, ['--id', id, '--out', out]);
+    assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
+    assert.ok(await absent(out)); assert.deepEqual(await fs.readdir(dir), before);
+  }
+});
 // Scenario: Given isolated ordinary existing Windows targets, When native rename is requested.
 // Purpose: Then measure directory refusal and preserve existing destination objects on this host; no race is constructed.
 test('InterT90_W1 Windows native directory rename refuses existing targets', { skip: process.platform !== 'win32' }, async () => {
