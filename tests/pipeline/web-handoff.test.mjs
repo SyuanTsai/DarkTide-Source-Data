@@ -77,7 +77,7 @@ test('InterT20_multi-commit data change dispatches exact after SHA', () => {
     const script = `function gh { $global:captured = @($args); $global:LASTEXITCODE = 0 }\n${block('Notify Web')}\n$global:captured | ConvertTo-Json -Compress`;
     const dispatched = runBlock(dir, script, { AFTER: after });
     assert.equal(dispatched.status, 0, dispatched.stderr);
-    assert.deepEqual(JSON.parse(dispatched.stdout.trim()), ['workflow', 'run', 'deploy.yml', '--repo', 'SyuanTsai/DarkTide-Web', '--ref', 'main', '--raw-field', `source_data_commit=${after}`]);
+    assert.deepEqual(JSON.parse(dispatched.stdout.trim()), ['workflow', 'run', 'deploy.yml', '--repo', 'SyuanTsai/DarkTide-Web', '--ref', 'main', '--raw-field', `source_data_commit=${after}`, '--raw-field', 'source_data_handoff=true']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

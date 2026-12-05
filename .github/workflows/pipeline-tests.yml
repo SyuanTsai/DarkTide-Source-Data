@@ -58,5 +58,5 @@ jobs:
           AFTER: ${{ github.event.after }}
           GH_TOKEN: ${{ secrets.WEB_HANDOFF_TOKEN }}
         run: |
-          gh workflow run deploy.yml --repo SyuanTsai/DarkTide-Web --ref main --raw-field "source_data_commit=$env:AFTER"
+          gh workflow run deploy.yml --repo SyuanTsai/DarkTide-Web --ref main --raw-field "source_data_commit=$env:AFTER" --raw-field "source_data_handoff=true"
           if ($LASTEXITCODE -ne 0) { throw "Web workflow dispatch failed (gh exit $LASTEXITCODE)." }
