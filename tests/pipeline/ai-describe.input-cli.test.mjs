@@ -278,6 +278,20 @@ test('InterT85_L2 fixture teardown covers success and setup/assertion failures w
     const record = join(parent, `${mode}.json`);
     const r = invoke(root, 'tests/fixtures/ai-describe/owned-fixture-child.mjs', [parent, record, external, mode]);
     assert.equal(r.status, mode === 'success' ? 0 : 1, r.stdout + r.stderr);
+    const output = `${r.stdout}\n${r.stderr}`;
+    if (mode === 'success') {
+      assert.doesNotMatch(output, /^fixture-phase: (?:setup|assertion)$/m);
+    } else {
+      const phase = mode === 'setup' ? 'setup' : 'assertion';
+      const otherPhase = mode === 'setup' ? 'assertion' : 'setup';
+      assert.match(r.stderr, new RegExp(`^fixture-phase: ${phase}\\r?$`, 'm'));
+      assert.doesNotMatch(r.stderr, new RegExp(`^fixture-phase: ${otherPhase}\\r?$`, 'm'));
+      if (mode === 'setup') assert.match(r.stdout, /Error: expected setup failure/);
+      else {
+        assert.match(r.stdout, /AssertionError|ERR_ASSERTION/);
+        assert.match(r.stdout, /expected assertion failure/);
+      }
+    }
     const original = await json(record); assert.ok(original.ino !== '0');
     assert.ok(await absent(original.dir), `${mode}: fixture must be reclaimed after child exits`);
     for (const name of ['external', 'ai-proof-old', 'adjacent', 'evidence', '.build-input-staging'])
