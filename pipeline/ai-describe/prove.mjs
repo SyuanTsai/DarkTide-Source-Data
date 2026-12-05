@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { buildAiInput, buildProvenance, loadPublished, makeCandidateAndExtract, makeSimulatedPrevious,
   runVerifyExplicit, failureSet, outsideRepository } from './lib/fixture.mjs';
@@ -173,7 +174,13 @@ export function parse(args) {
       (options.translationCommit && (!options.translationPath || !/^[0-9a-f]{40}$/i.test(options.translationCommit)))) throw new Error('Invalid arguments');
   return options;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+let directlyExecuted = false;
+if (process.argv[1]) {
+  try {
+    directlyExecuted = realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url));
+  } catch { /* An importer's entry may be absent or unresolvable. */ }
+}
+if (directlyExecuted) {
   let options;
   try { options = parse(process.argv.slice(2)); } catch { console.error('Invalid arguments'); process.exitCode = 2; }
   if (options) { try { process.exitCode = await prove(options); } catch { console.error('Invalid output directory'); process.exitCode = 2; } }

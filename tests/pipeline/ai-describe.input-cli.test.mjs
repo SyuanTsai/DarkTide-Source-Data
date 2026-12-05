@@ -6,11 +6,15 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync as launch } from 'node:child_process';
 import { spawnSync, cleanTestEnv } from './test-env.mjs';
 import { root, id, temp, json, absent } from '../fixtures/ai-describe/helpers.mjs';
+import { ownedFixture, removeOwnedFixture } from '../fixtures/ai-describe/owned-fixture.mjs';
 
-async function fixture() {
-  const dir = await temp(), repo = join(dir, 'repository');
-  await fs.mkdir(repo);
-  for (const name of ['pipeline', 'data']) await fs.cp(join(root, name), join(repo, name), { recursive: true });
+async function fixture(t) {
+  let repo;
+  const dir = await ownedFixture(t, { setup: async dir => {
+    repo = join(dir, 'repository');
+    await fs.mkdir(repo);
+    for (const name of ['pipeline', 'data']) await fs.cp(join(root, name), join(repo, name), { recursive: true });
+  } });
   return { dir, repo };
 }
 function run(repo, out) {
@@ -34,8 +38,8 @@ function invoke(repo, script, args) {
 }
 // Scenario: Given logical and physical repository paths, When invoking the CLI.
 // Purpose: Then reject before any writes through a repository junction.
-test('InterT10_I1 build-input rejects repository and junction paths without writes', async () => {
-  const { dir, repo } = await fixture(), link = join(dir, 'link');
+test('InterT10_I1 build-input rejects repository and junction paths without writes', async t => {
+  const { dir, repo } = await fixture(t), link = join(dir, 'link');
   await fs.symlink(repo, link, 'junction');
   for (const out of [join(repo, 'rejected'), join(link, 'redirected')]) {
     const r = run(repo, out);
@@ -45,8 +49,8 @@ test('InterT10_I1 build-input rejects repository and junction paths without writ
 });
 // Scenario: Given existing directories, a file and a dangling junction, When invoking the CLI.
 // Purpose: Then refuse all existing objects, preserving their metadata and bytes without staging.
-test('InterT20_I2 build-input preserves every existing target including an empty directory', async () => {
-  const { dir, repo } = await fixture();
+test('InterT20_I2 build-input preserves every existing target including an empty directory', async t => {
+  const { dir, repo } = await fixture(t);
   for (const kind of ['empty', 'nonempty', 'file', 'link']) {
     const out = join(dir, kind), sentinel = Buffer.from('old\r\nbytes\0');
     if (kind === 'file') await fs.writeFile(out, sentinel);
@@ -65,15 +69,15 @@ test('InterT20_I2 build-input preserves every existing target including an empty
 });
 // Scenario: Given an absent parent, When invoking the CLI.
 // Purpose: Then fail closed without creating parent directories.
-test('InterT25_I3 build-input requires an existing parent', async () => {
-  const { dir, repo } = await fixture(), parent = join(dir, 'missing');
+test('InterT25_I3 build-input requires an existing parent', async t => {
+  const { dir, repo } = await fixture(t), parent = join(dir, 'missing');
   const r = run(repo, join(parent, 'out'));
   assert.equal(r.status, 2, r.stderr); assert.ok(await absent(parent));
 });
 // Scenario: Given a trusted existing physical parent, When publishing a new destination.
 // Purpose: Then publish both canonical documents and preserve the established inputHash.
-test('InterT30_I4 build-input publishes two documents with stable inputHash', async () => {
-  const { dir, repo } = await fixture(), out = join(dir, 'new');
+test('InterT30_I4 build-input publishes two documents with stable inputHash', async t => {
+  const { dir, repo } = await fixture(t), out = join(dir, 'new');
   const r = run(repo, out); assert.equal(r.status, 0, r.stderr);
   assert.deepEqual((await fs.readdir(out)).sort(), ['ai-input.json', 'input-provenance.json']);
   assert.equal((await json(join(out, 'ai-input.json'))).inputHash, '5463138fd01b9f144003354c6c8a10769155b2a0ed6e00e24653f30662cb321e');
@@ -82,8 +86,8 @@ test('InterT30_I4 build-input publishes two documents with stable inputHash', as
 });
 // Scenario: Given an external junction to a trusted external parent, When publishing.
 // Purpose: Then resolve the physical parent and publish there successfully.
-test('InterT35_I5 build-input resolves an external physical parent', async () => {
-  const { dir, repo } = await fixture(), parent = join(dir, 'parent'), link = join(dir, 'link');
+test('InterT35_I5 build-input resolves an external physical parent', async t => {
+  const { dir, repo } = await fixture(t), parent = join(dir, 'parent'), link = join(dir, 'link');
   await fs.mkdir(parent); await fs.symlink(parent, link, 'junction');
   const r = run(repo, join(link, 'out')); assert.equal(r.status, 0, r.stderr);
   assert.deepEqual((await fs.readdir(join(parent, 'out'))).sort(), documents.map(([name]) => name));
@@ -152,8 +156,8 @@ for (const [number, failure] of [['30', 'write'], ['40', 'close'], ['50', 'renam
 for (const [number, failure] of [['40', 'write'], ['50', 'close'], ['60', 'rename']]) {
   // Scenario: Given ordinary operation failures injected only into this invocation's staging, When invoking the CLI.
   // Purpose: Then return exit 2, retain the real staging directory and preserve the original error without target residue.
-  test(`InterT${number}_F1 CLI ${failure} failure retains staging and diagnostic`, async () => {
-    const { dir, repo } = await fixture(), out = join(dir, 'out');
+  test(`InterT${number}_F1 CLI ${failure} failure retains staging and diagnostic`, async t => {
+    const { repo } = await fixture(t), dir = await temp(), out = join(dir, 'out');
     const r = launch(process.execPath, ['--import', pathToFileURL(join(root, 'tests/fixtures/ai-describe/input-failure.mjs')).href,
       'pipeline/ai-describe/build-input.mjs', '--id', id, '--out', out],
       { cwd: repo, encoding: 'utf8', windowsHide: true, env: { ...cleanTestEnv(), TEST_OUTPUT_FAILURE: failure } });
@@ -161,15 +165,15 @@ for (const [number, failure] of [['40', 'write'], ['50', 'close'], ['60', 'renam
     assert.match(r.stderr, new RegExp(`ordinary ${failure} failure`));
     assert.ok(await absent(out));
     const entries = await fs.readdir(dir), staged = entries.filter(name => name.startsWith('.build-input-'));
-    assert.equal(staged.length, 1); assert.equal(entries.length, 2);
+    assert.equal(staged.length, 1); assert.equal(entries.length, 1);
     assert.ok(r.stderr.includes(join(await fs.realpath(dir), staged[0])));
     assert.ok((await fs.readdir(join(dir, staged[0]))).includes('ai-input.json'));
   });
 }
 // Scenario: Given normal and physically equivalent entry paths, When directly launching each CLI.
 // Purpose: Then both publish exactly the same two documents with successful, silent exits.
-test('InterT70_E1 equivalent direct entries publish identical documents', async () => {
-  const { dir, repo } = await fixture(), paths = await entrances(dir, repo), outputs = [];
+test('InterT70_E1 equivalent direct entries publish identical documents', async t => {
+  const { dir, repo } = await fixture(t), paths = await entrances(dir, repo), outputs = [];
   assert.notEqual(paths[0], paths[1]);
   for (const [index, script] of paths.entries()) {
     const out = join(dir, `out-${index}`), r = invoke(repo, script, ['--id', id, '--out', out]);
@@ -182,8 +186,8 @@ test('InterT70_E1 equivalent direct entries publish identical documents', async 
 });
 // Scenario: Given an existing target or missing required arguments, When launching both equivalent entries.
 // Purpose: Then return the same exit 2 diagnostic without changing target or surrounding entries.
-test('InterT75_E2 equivalent direct entries preserve error diagnostics and existing content', async () => {
-  const { dir, repo } = await fixture(), paths = await entrances(dir, repo), out = join(dir, 'existing');
+test('InterT75_E2 equivalent direct entries preserve error diagnostics and existing content', async t => {
+  const { dir, repo } = await fixture(t), paths = await entrances(dir, repo), out = join(dir, 'existing');
   await fs.mkdir(out); await fs.writeFile(join(out, 'marker'), 'unchanged bytes');
   const before = await fs.readdir(dir), metadata = await fs.lstat(out, { bigint: true });
   for (const args of [[], ['--id', id, '--out', out]]) {
@@ -201,8 +205,8 @@ test('InterT75_E2 equivalent direct entries preserve error diagnostics and exist
 });
 // Scenario: Given a separate importer or absent/unresolvable argv with valid CLI options, When importing the module.
 // Purpose: Then expose publishOutputs without running the CLI, emitting diagnostics or creating output/staging.
-test('InterT80_E3 imports expose publishOutputs without CLI side effects', async () => {
-  const { dir, repo } = await fixture(), out = join(dir, 'out'), importer = join(repo, 'importer.mjs');
+test('InterT80_E3 imports expose publishOutputs without CLI side effects', async t => {
+  const { dir, repo } = await fixture(t), out = join(dir, 'out'), importer = join(repo, 'importer.mjs');
   const url = pathToFileURL(join(repo, 'pipeline/ai-describe/build-input.mjs')).href;
   for (const argv of ['original', 'missing', 'unresolvable']) {
     await fs.writeFile(importer, `${argv === 'missing' ? 'delete process.argv[1];' : argv === 'unresolvable' ? "process.argv[1] = 'missing-entry.mjs';" : ''}
@@ -212,6 +216,73 @@ if (typeof module.publishOutputs !== 'function') throw new Error('missing export
     const before = await fs.readdir(dir), r = invoke(repo, importer, ['--id', id, '--out', out]);
     assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
     assert.ok(await absent(out)); assert.deepEqual(await fs.readdir(dir), before);
+  }
+});
+// Scenario: Given the same checkout and its legal junction/symlink CWD, When prove receives an existing nonempty output.
+// Purpose: Then both relative CLI entries reject with identical diagnostics and preserve all bytes.
+test('InterT81_P1 prove equivalent relative entries reject existing output identically', async t => {
+  const { dir, repo } = await fixture(t), link = join(dir, 'checkout-link'), out = join(dir, 'existing');
+  await fs.symlink(repo, link, process.platform === 'win32' ? 'junction' : 'dir');
+  await fs.mkdir(out); await fs.writeFile(join(out, 'marker'), 'preserved');
+  const before = await fs.readdir(dir), results = [repo, link].map(cwd =>
+    invoke(cwd, 'pipeline/ai-describe/prove.mjs', ['--failure-drill', '--id', id, '--out', out]));
+  for (const r of results) {
+    assert.equal(r.status, 2, r.stderr); assert.equal(r.stdout, '');
+    assert.match(r.stderr, /Invalid output directory/);
+  }
+  assert.equal(results[1].stderr, results[0].stderr);
+  assert.deepEqual(await fs.readdir(dir), before);
+  assert.deepEqual(await fs.readdir(out), ['marker']);
+  assert.equal(await fs.readFile(join(out, 'marker'), 'utf8'), 'preserved');
+});
+// Scenario: Given valid CLI arguments on an importer, When importing prove with normal/missing/unresolvable argv.
+// Purpose: Then keep exports, exit status and filesystem free of CLI side effects.
+test('InterT82_P2 prove imports expose exports silently without running CLI', async t => {
+  const { dir, repo } = await fixture(t), out = join(dir, 'out'), importer = join(repo, 'prove-importer.mjs');
+  const url = pathToFileURL(join(repo, 'pipeline/ai-describe/prove.mjs')).href;
+  for (const argv of ['original', 'missing', 'unresolvable']) {
+    await fs.writeFile(importer, `${argv === 'missing' ? 'delete process.argv[1];' : argv === 'unresolvable' ? "process.argv[1] = 'absent-entry.mjs';" : ''}
+const module = await import(${JSON.stringify(url)});
+if (typeof module.prove !== 'function' || typeof module.parse !== 'function') throw Error('missing exports');
+`);
+    const before = await fs.readdir(dir), r = invoke(repo, importer, ['--failure-drill', '--id', id, '--out', out]);
+    assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
+    assert.ok(await absent(out)); assert.deepEqual(await fs.readdir(dir), before);
+  }
+});
+// Scenario: Given isolated identity and boundary substitutes, When attempting fixture reclamation.
+// Purpose: Then delete only the proven original directory and report any missing/mismatched evidence.
+test('UnitT70_L1 fixture cleanup requires original identity and physical parent boundary', async () => {
+  const parent = await fs.realpath(await temp()), dir = join(parent, 'ai-proof-owned');
+  const proof = { parent, dir, dev: 1n, ino: 2n };
+  for (const kind of ['valid', 'missing', 'identity', 'link', 'boundary', 'unavailable']) {
+    let removed = 0; const reports = [];
+    const candidate = kind === 'missing' ? { parent, dir } : kind === 'boundary' ? { ...proof, dir: parent } : proof;
+    const fake = { realpath: async p => p, lstat: async () => {
+      if (kind === 'unavailable') throw Error('unavailable');
+      return { dev: 1n, ino: kind === 'identity' ? 3n : 2n, isDirectory: () => true, isSymbolicLink: () => kind === 'link' };
+    }, rm: async () => { removed++; } };
+    assert.equal(await removeOwnedFixture(candidate, { fs: fake, report: message => reports.push(message) }), kind === 'valid');
+    assert.equal(removed, kind === 'valid' ? 1 : 0);
+    assert.equal(reports.length, kind === 'valid' ? 0 : 1);
+  }
+});
+// Scenario: Given a fixture child that succeeds or fails during setup/assertion, When its test ends.
+// Purpose: Then reclaim only that current root while keeping old/adjacent evidence, staging and link targets.
+test('InterT85_L2 fixture teardown covers success and setup/assertion failures with preservation', async () => {
+  const parent = await temp(), external = join(parent, 'external');
+  for (const name of ['external', 'ai-proof-old', 'adjacent', 'evidence', '.build-input-staging']) {
+    await fs.mkdir(join(parent, name)); await fs.writeFile(join(parent, name, 'marker'), name);
+  }
+  for (const mode of ['success', 'setup', 'assertion']) {
+    const record = join(parent, `${mode}.json`);
+    const r = invoke(root, 'tests/fixtures/ai-describe/owned-fixture-child.mjs', [parent, record, external, mode]);
+    assert.equal(r.status, mode === 'success' ? 0 : 1, r.stdout + r.stderr);
+    const original = await json(record); assert.ok(original.ino !== '0');
+    assert.ok(await absent(original.dir), `${mode}: fixture must be reclaimed after child exits`);
+    for (const name of ['external', 'ai-proof-old', 'adjacent', 'evidence', '.build-input-staging'])
+      assert.equal(await fs.readFile(join(parent, name, 'marker'), 'utf8'), name);
+    assert.ok(await json(record));
   }
 });
 // Scenario: Given isolated ordinary existing Windows targets, When native rename is requested.
