@@ -1,8 +1,31 @@
 # Published-data verification fixtures
 
-`build-input.mjs --id <id> --out <temporary directory>` creates a schema-validated
-single-item input and provenance from `data/current.json` and its published data.
+`build-input.mjs --id <id> --out <new path>` requires a trusted, existing physical
+parent outside the repository; the destination must not exist, even as an empty
+directory or dangling link. It creates a schema-validated single-item input and
+provenance from `data/current.json` and its published data.
 Optional `--translation <Translation.md> --translation-commit <sha>` supplies glossary terms.
+
+For this standalone CLI, the parent and its resolved ancestors must remain stable
+under trusted collaborators. On Unix the parent must be owned by the effective
+user and have no group/other write bits (`mode & 0o022` must be zero); `/tmp`
+itself is unsuitable. Unverifiable metadata is refused. On Windows choose a
+trusted physical parent yourself: POSIX mode is not an ACL check, and this CLI
+does not measure Windows ACLs. Same-account processes are trusted collaborators
+and must use distinct destinations on both platforms.
+
+Two canonical JSON files are written with exclusive creation into a temporary
+directory in that same parent and closed before a single directory rename.
+Existing destinations are refused before staging and checked again before rename.
+These checks are early refusal, not atomic no-replace: ordinary Unix rename can
+replace an empty directory. Local Windows Node 26.13.1 testing refused existing
+directories but allowed a directory to replace a regular file; that result does
+not establish Node 24 behavior or an ACL guarantee. This procedure relies on the
+trusted, stable parent boundary and does not protect against same-account races.
+Failures return exit 2, retain any acquired temporary directory and print its
+path for inspection. No target cleanup, overwrite or move is attempted after an
+error. Successful JSON bytes and inputHash are unchanged. The formal `prove.mjs`
+entry point uses the fixture library directly and is unaffected by this CLI rule.
 
 The fixture library copies all four complete categories for candidate and extract.
 It calls verify with explicit paths, empty state and `--issues off`; no runner or
