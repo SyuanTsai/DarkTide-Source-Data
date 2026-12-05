@@ -17,7 +17,7 @@ test('InterT10_F1 published baseline success and independent CLI drill preserve 
   assert.equal(await prove({ out: success, skillDir: process.env.SYP365_SKILL_DIR }), 0);
   const summary = await json(join(success, 'run-summary.json'));
   assert.equal(summary.status, 'passed'); assert.equal(summary.verifyResult, 'degraded');
-  assert.equal(summary.apiCalls, 0); assert.equal(summary.simulatedRequests, 1);
+  assert.equal(summary.apiCallsStatus, 'known'); assert.equal(summary.apiCalls, 0); assert.equal(summary.simulatedRequests, 1);
   assert.equal(summary.baseline.items.length, 67); assert.equal(summary.baseline.sha256, baselineHash);
   const env = { ...cleanTestEnv(), APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
     SYP365_SKILL_DIR: process.env.SYP365_SKILL_DIR };
@@ -25,7 +25,7 @@ test('InterT10_F1 published baseline success and independent CLI drill preserve 
     { cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 180000 });
   assert.equal(r.status, 0, r.stderr + JSON.stringify(await json(join(drill, 'run-summary.json'))));
   const failed = await json(join(drill, 'run-summary.json'));
-  assert.equal(failed.keptPrevious, true); assert.equal(failed.apiCalls, 0); assert.equal(failed.simulatedRequests, 1);
+  assert.equal(failed.keptPrevious, true); assert.equal(failed.apiCallsStatus, 'known'); assert.equal(failed.apiCalls, 0); assert.equal(failed.simulatedRequests, 1);
   const baseline = await json(join(success, 'baseline/verify-report.json'));
   const result = await json(join(drill, 'verify-report.json'));
   const before = await outputs({ outDir: join(success, 'baseline/verify/out') }), after = await outputs({ outDir: join(drill, 'verify/out') });

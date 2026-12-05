@@ -48,12 +48,26 @@ async function outputs(dirs, gameVersion) {
     await json(join(dirs.outDir, 'data', gameVersion, `${category}.json`))])));
 }
 function runPython(args, skillDir) {
-  return new Promise((done, reject) => {
-    const child = spawn('python', ['-B', join(root, 'pipeline/ai-describe/describe.py'), ...args], {
-      cwd: root, windowsHide: true, stdio: 'ignore',
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(skillDir, 'packages/claude-runner') },
+  return new Promise(done => {
+    let child, started = false, creationFailed = false, failed = false;
+    try {
+      child = spawn('python', ['-B', join(root, 'pipeline/ai-describe/describe.py'), ...args], {
+        cwd: root, windowsHide: true, stdio: 'ignore',
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(skillDir, 'packages/claude-runner') },
+      });
+    } catch {
+      // A synchronous spawn refusal did not return a child process.
+      done({ started: false, notStarted: true, exitCode: 1 }); return;
+    }
+    child.once('spawn', () => { started = true; });
+    child.on('error', error => {
+      failed = true;
+      // Later handling/termination errors do not prove that the runner never ran.
+      if (!started && child.pid === undefined && error.syscall === 'spawn python') creationFailed = true;
     });
-    child.on('error', reject); child.on('close', code => done(code ?? 1));
+    // An error may precede the runner's final summary. Complete only once, at close.
+    child.once('close', code => done({ started, notStarted: !started && creationFailed,
+      exitCode: failed || code !== 0 ? 1 : 0 }));
   });
 }
 export function buildFakeResponse(input, failureDrill) {
@@ -86,7 +100,7 @@ export async function prove(options) {
   await mkdir(out, { recursive: true });
   const id = options.id ?? defaultId, model = options.model ?? 'claude-sonnet-5-5';
   const summary = { status: 'failed', itemId: id, model, inputTokens: 0, outputTokens: 0,
-    verifyResult: 'not-run', inputSource: 'published-data@1.13.4', apiCalls: 0, simulatedRequests: 0 };
+    verifyResult: 'not-run', inputSource: 'published-data@1.13.4', apiCallsStatus: 'known', apiCalls: 0, simulatedRequests: 0 };
   try {
     const skillDir = options.skillDir ?? process.env.SYP365_SKILL_DIR;
     if (!skillDir) throw new Error('Skill directory is required');
@@ -109,11 +123,26 @@ export async function prove(options) {
       const answer = buildFakeResponse(input, !!options.failureDrill);
       await write(join(out, 'fake-response.json'), answer); args.push('--fake-response', join(out, 'fake-response.json'));
     }
-    const runnerExit = await runPython(args, resolve(skillDir));
-    const usage = await json(join(out, 'runner/describe-summary.json'));
+    const runner = await runPython(args, resolve(skillDir));
+    if (!runner.started && !runner.notStarted) {
+      // Outside the agreed known/unknown boundary: preserve artifacts for investigation.
+      throw Object.assign(new Error('Runner start state unconfirmed'), { code: 'runner_start_unconfirmed' });
+    }
+    let usage;
+    try {
+      usage = await json(join(out, 'runner/describe-summary.json'));
+      if (transport === 'anthropic' && runner.started &&
+          (!Number.isInteger(usage?.apiCalls) || ![0, 1].includes(usage.apiCalls))) throw new Error('Invalid runner count');
+    } catch (error) {
+      if (transport === 'anthropic' && runner.started) {
+        summary.apiCallsStatus = 'unknown'; delete summary.apiCalls;
+        summary.code = 'api_calls_unknown';
+      }
+      throw error;
+    }
     Object.assign(summary, { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-      apiCalls: usage.apiCalls, simulatedRequests: usage.simulatedRequests });
-    if (runnerExit !== 0) { summary.code = usage.code; throw new Error('Runner failed'); }
+      apiCalls: transport === 'anthropic' && runner.started ? usage.apiCalls : 0, simulatedRequests: usage.simulatedRequests });
+    if (runner.exitCode !== 0) { summary.code = usage.code; throw new Error('Runner failed'); }
     const output = await json(join(out, 'runner/ai-output.json'));
     assert.deepEqual(schemas.validate('ai-output.schema.json', output).errors, []);
     assert.equal(output.id, id); assert.equal(output.inputHash, input.inputHash);
@@ -151,8 +180,10 @@ export async function prove(options) {
         Object.fromEntries(Object.entries(previous.explanation).filter(([key]) => key !== 'effectOrigin'))));
       assert.deepEqual(final.explanation, candidate.explanation);
     }
+    if (transport === 'anthropic') assert.equal(summary.apiCalls, 1, 'Formal success requires one known call');
     summary.status = 'passed'; summary.baseline = { result: baseline.report.result, ...failureSet(baseline.report) };
   } catch (error) {
+    if (error.code === 'runner_start_unconfirmed') throw error;
     summary.code ??= 'proof_failed';
   }
   await write(join(out, 'run-summary.json'), summary);

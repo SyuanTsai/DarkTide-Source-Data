@@ -147,10 +147,13 @@ def main():
             counters = usage.data['translator']
             summary.update(inputTokens=counters['input_tokens'], outputTokens=counters['output_tokens'], retries=counters['retries'])
             summary['simulatedRequests' if args.transport == 'fake' else 'apiCalls'] = counters['requests']
-        if transport and hasattr(transport, 'close'):
-            transport.close()
-        with (out / 'describe-summary.json').open('x', encoding='utf-8') as f:
-            json.dump(summary, f)
+        try:
+            with (out / 'describe-summary.json').open('x', encoding='utf-8') as f:
+                json.dump(summary, f)
+        finally:
+            # Preserve the counted attempt before cleanup, and close even if saving fails.
+            if transport and hasattr(transport, 'close'):
+                transport.close()
     return 0 if summary['status'] == 'passed' else 1
 
 

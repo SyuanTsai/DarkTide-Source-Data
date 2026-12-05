@@ -16,6 +16,6 @@ childProcess.spawn = (command, args, options) => {
     inputHash: input.inputHash, explanation, errata: input.previous.errata,
     ...(input.previous.citations === undefined ? {} : { citations: input.previous.citations }) }));
   writeFileSync(join(out, 'describe-summary.json'), JSON.stringify({ inputTokens: 0, outputTokens: 0, apiCalls: 0, simulatedRequests: 1 }));
-  const child = new EventEmitter(); queueMicrotask(() => child.emit('close', 0)); return child;
+  const child = new EventEmitter(); queueMicrotask(() => { child.emit('spawn'); child.emit('close', 0); }); return child;
 };
 syncBuiltinESMExports();

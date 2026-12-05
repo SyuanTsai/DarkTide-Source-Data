@@ -28,7 +28,7 @@ for (const [number, id] of [[10, 'darktide:blessing:weapon_trait_bespoke_arc_rif
     const r = await launch(id);
     assert.equal(r.status, 1, r.stderr); assert.ok(await absent(r.marker));
     assert.equal(r.summary.status, 'failed'); assert.equal(r.summary.code, 'locked_effect_required');
-    assert.equal(r.summary.verifyResult, 'not-run'); assert.equal(r.summary.apiCalls, 0); assert.equal(r.summary.simulatedRequests, 0);
+    assert.equal(r.summary.verifyResult, 'not-run'); assert.equal(r.summary.apiCallsStatus, 'known'); assert.equal(r.summary.apiCalls, 0); assert.equal(r.summary.simulatedRequests, 0);
     assert.deepEqual(await readdir(r.out), ['run-summary.json']);
   });
 }
