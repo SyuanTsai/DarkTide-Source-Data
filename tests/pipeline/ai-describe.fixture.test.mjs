@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, win32, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -11,6 +11,8 @@ import { loadPublished, buildAiInput, buildProvenance, makeSimulatedPrevious,
 import { loadSchemas } from '../../pipeline/lib/json-schema.mjs';
 import { stringifyCanonical } from '../../pipeline/lib/canonical-json.mjs';
 import { CATEGORIES } from '../../pipeline/lib/data-files.mjs';
+import * as fixturePaths from '../../pipeline/ai-describe/lib/fixture.mjs';
+import { ownedFixture } from '../fixtures/ai-describe/owned-fixture.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const id = 'darktide:blessing:weapon_trait_bespoke_arc_rifle_p1_power_bonus_on_continuous_fire';
@@ -37,6 +39,60 @@ async function verifyFixture(replaceItem) {
   await writeFile(translationPath, '');
   return { dirs, translationPath };
 }
+
+// Scenario: Given only POSIX path strings, When classifying relative segments.
+// Purpose: Then keep legal backslash filenames inside and reject actual parent segments without filesystem access.
+test('UnitT01_P1 POSIX classification follows native path segments', () => {
+  // Given
+  const cases = [
+    ['/checkout', '/checkout', true],
+    ['/checkout', '/checkout/data/nested', true],
+    ['/checkout', '/checkout/..notes/item', true],
+    ['/checkout', '/checkout/.../item', true],
+    ['/checkout', '/checkout/..\\child', true],
+    ['/checkout', '/checkout/..\\child/nested', true],
+    ['/checkout', '/checkout/child\\..\\sibling', true],
+    ['/checkout', '/checkout/child/../data', true],
+    ['/checkout', '/checkout-neighbor', false],
+    ['/checkout', '/', false],
+    ['/checkout', '/checkout/../outside', false],
+    ['/checkout', '/checkout/child/../../outside', false],
+    ['/', '/', true],
+    ['/', '/ordinary/child', true],
+  ];
+  for (const [boundary, target, expected] of cases) {
+    // When / Then
+    assert.equal(fixturePaths.inside(boundary, target, posix), expected, `${boundary} -> ${target}`);
+  }
+});
+
+// Scenario: Given only Windows path strings, When classifying parents, drives and UNC roots.
+// Purpose: Then honor both native separators and reject absolute relative results without filesystem access.
+test('UnitT02_P2 Windows classification follows native path segments and drives', () => {
+  // Given
+  const cases = [
+    ['C:\\checkout', 'C:\\checkout', true],
+    ['C:\\checkout', 'c:\\CHECKOUT\\data\\nested', true],
+    ['C:\\checkout', 'C:/checkout/data/nested', true],
+    ['C:\\checkout', 'C:\\checkout\\..notes\\item', true],
+    ['C:\\checkout', 'C:\\checkout\\...\\item', true],
+    ['C:\\checkout', 'C:\\checkout\\child\\..\\data', true],
+    ['C:\\checkout', 'C:\\checkout-neighbor', false],
+    ['C:\\checkout', 'C:\\', false],
+    ['C:\\checkout', 'C:\\checkout\\..\\outside', false],
+    ['C:\\checkout', 'C:/checkout/../outside', false],
+    ['C:\\checkout', 'C:\\checkout\\child\\..\\..\\outside', false],
+    ['C:\\checkout', 'D:\\checkout\\data', false],
+    ['C:\\', 'C:\\', true],
+    ['C:\\', 'C:\\ordinary\\child', true],
+    ['\\\\server\\share\\checkout', '\\\\server\\share\\checkout\\data', true],
+    ['\\\\server\\share\\checkout', '\\\\server\\other\\checkout', false],
+  ];
+  for (const [boundary, target, expected] of cases) {
+    // When / Then
+    assert.equal(fixturePaths.inside(boundary, target, win32), expected, `${boundary} -> ${target}`);
+  }
+});
 
 // Scenario: Given published official data, when building one input. Purpose: protect schema and task-aware hashing.
 test('UnitT10_T1 published primary input locks effect and hashes the official task', async () => {
@@ -72,6 +128,22 @@ test('UnitT20_T2 backup skill produces schema-valid input', async () => {
   assert.deepEqual(schemas.validate('ai-input.schema.json', input).errors, []);
   assert.equal(input.category, 'skills');
   assert.equal(input.lockedEffect, input.previous.explanation.effect);
+});
+
+// Scenario: Given an isolated current.json pointing at an ordinary external sibling, When loading published data.
+// Purpose: Then reject at the data boundary before attempting category reads, preserving all fixture bytes.
+test('InterT25_P3 published data rejects an external directory before category reads', async t => {
+  // Given
+  const dir = await ownedFixture(t), repository = join(dir, 'repository'), external = join(dir, 'external');
+  await mkdir(join(repository, 'data'), { recursive: true });
+  await mkdir(external);
+  const current = Buffer.from(JSON.stringify({ path: '../external' }));
+  await writeFile(join(repository, 'data/current.json'), current);
+  // When / Then: no category files exist, so a read before validation would raise ENOENT instead.
+  await assert.rejects(loadPublished(repository), { message: 'Published path must be inside data' });
+  assert.deepEqual(await readFile(join(repository, 'data/current.json')), current);
+  assert.deepEqual(await readdir(external), []);
+  assert.deepEqual(await readdir(join(repository, 'data')), ['current.json']);
 });
 
 // Scenario: Given full published bytes, when simulating history. Purpose: prevent changes beyond the header or repo writes.

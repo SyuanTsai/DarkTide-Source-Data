@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
-import { dirname, join, relative, resolve, isAbsolute, basename } from 'node:path';
+import path, { dirname, join, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -14,7 +14,7 @@ import { emptyState } from '../../lib/state.mjs';
 
 const schemas = loadSchemas(fileURLToPath(new URL('../../schema/', import.meta.url)));
 const pick = (value, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
-const inside = (root, path) => { const rel = relative(root, path); return !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..\\`) && !rel.startsWith('../'); };
+export const inside = (root, target, paths = path) => { const rel = paths.relative(root, target); return !paths.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${paths.sep}`); };
 
 // Resolve existing ancestors too, so a junction cannot redirect temporary writes into the repository.
 async function physicalPath(path) {
