@@ -21,7 +21,9 @@ async function physicalPath(path) {
   try { return await realpath(resolve(path)); }
   catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return join(await physicalPath(dirname(resolve(path))), basename(path));
+    const current = resolve(path), parent = dirname(current);
+    if (parent === current) throw error;
+    return join(await physicalPath(parent), basename(path));
   }
 }
 export async function outsideRepository(root, outDir) {

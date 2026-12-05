@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import { join, toNamespacedPath } from 'node:path';
+import { join, parse, toNamespacedPath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync as launch } from 'node:child_process';
 import { spawnSync, cleanTestEnv } from './test-env.mjs';
@@ -73,6 +73,74 @@ test('InterT25_I3 build-input requires an existing parent', async t => {
   const { dir, repo } = await fixture(t), parent = join(dir, 'missing');
   const r = run(repo, join(parent, 'out'));
   assert.equal(r.status, 2, r.stderr); assert.ok(await absent(parent));
+});
+// Scenario: Given ENOENT at a filesystem root, When checking an external destination in a bounded child.
+// Purpose: Then query that root once and rethrow the exact original error object.
+test('InterT26_R1 missing root terminates with original ENOENT identity', async () => {
+  const dir = await temp(), record = join(dir, 'root.json'), missingRoot = parse(dir).root;
+  const preload = pathToFileURL(join(root, 'tests/fixtures/ai-describe/root-enoent.mjs')).href;
+  const script = `import { outsideRepository } from ${JSON.stringify(pathToFileURL(join(root, 'pipeline/ai-describe/lib/fixture.mjs')).href)};
+import { original, queries } from ${JSON.stringify(preload)};
+try { await outsideRepository(${JSON.stringify(root)}, ${JSON.stringify(missingRoot)}); throw Error('accepted missing root'); }
+catch (error) { console.log(JSON.stringify({ sameError: error === original, code: error.code, queries })); }`;
+  const r = launch(process.execPath, ['--import', preload, '--input-type=module', '-e', script], {
+    cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    env: { ...cleanTestEnv(), TEST_MISSING_ROOT: missingRoot, TEST_ROOT_RECORD: record },
+  });
+  assert.equal(r.error, undefined); assert.equal(r.status, 0, r.stderr); assert.equal(r.stderr, '');
+  const result = JSON.parse(r.stdout);
+  assert.equal(result.sameError, true); assert.equal(result.code, 'ENOENT');
+  assert.deepEqual(result.queries, [missingRoot]); assert.deepEqual((await json(record)).queries, [missingRoot]);
+});
+// Scenario: Given valid arguments and a missing filesystem root, When either real CLI checks its destination.
+// Purpose: Then exit 2 with each CLI's existing diagnostic, one root query and no destination or staging writes.
+test('InterT27_R2 both CLIs reject missing root without output', async () => {
+  const dir = await temp(), out = join(dir, 'missing', 'out'), missingRoot = parse(dir).root;
+  const preload = pathToFileURL(join(root, 'tests/fixtures/ai-describe/root-enoent.mjs')).href;
+  for (const name of ['build-input', 'prove']) {
+    const record = join(dir, `${name}.json`);
+    // Remove the real existing ancestors from this request by using an absent child directly under the root.
+    const destination = join(missingRoot, `ai-proof-missing-${process.pid}-${name}`, 'out');
+    assert.ok(await absent(destination));
+    const r = launch(process.execPath, ['--import', preload, `pipeline/ai-describe/${name}.mjs`,
+      ...(name === 'prove' ? ['--failure-drill'] : []), '--id', id, '--out', destination], {
+      cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+      env: { ...cleanTestEnv(), TEST_MISSING_ROOT: missingRoot, TEST_ROOT_RECORD: record },
+    });
+    assert.equal(r.error, undefined); assert.equal(r.status, 2, r.stderr); assert.equal(r.stdout, '');
+    assert.equal(r.stderr.trim(), name === 'prove' ? 'Invalid output directory' : 'fixture root original ENOENT');
+    assert.deepEqual((await json(record)).queries, [missingRoot]);
+    assert.ok(await absent(destination));
+    assert.ok(await absent(join(missingRoot, `ai-proof-missing-${process.pid}-${name}`)));
+  }
+  assert.ok(await absent(out));
+});
+// Scenario: Given missing levels under a real external ancestor, When the shared guard resolves the destination.
+// Purpose: Then accept the legal path without creating directories, retaining repository/junction coverage above.
+test('InterT28_R3 shared guard accepts absent external descendants without writes', async () => {
+  const dir = await temp(), out = join(dir, 'missing', 'nested', 'out');
+  const { outsideRepository } = await import('../../pipeline/ai-describe/lib/fixture.mjs');
+  await outsideRepository(root, out);
+  assert.deepEqual(await fs.readdir(dir), []);
+});
+// Scenario: Given valid remaining arguments, When standalone build-input receives unknown or inherited names.
+// Purpose: Then reject each offending token before output while legal arguments keep both canonical documents.
+test('InterT29_A1 standalone rejects unknown and inherited flags without output', async t => {
+  const { dir, repo } = await fixture(t);
+  for (const [index, flag] of ['--unknown', 'constructor', 'toString', '__proto__', 'hasOwnProperty'].entries()) {
+    const out = join(dir, `rejected-${index}`);
+    const r = invoke(repo, 'pipeline/ai-describe/build-input.mjs', ['--id', id, '--out', out, flag, 'typo']);
+    assert.equal(r.status, 2, r.stderr); assert.equal(r.stdout, '');
+    assert.equal(r.stderr.trim(), `Invalid argument: ${flag}`); assert.ok(await absent(out));
+  }
+  const out = join(dir, 'legal'), r = run(repo, out);
+  assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
+  const { buildAiInput, buildProvenance } = await import('../../pipeline/ai-describe/lib/fixture.mjs');
+  const { stringifyCanonical } = await import('../../pipeline/lib/canonical-json.mjs');
+  for (const [name, expected] of [['ai-input.json', await buildAiInput({ root, id })],
+    ['input-provenance.json', await buildProvenance({ root, id })]])
+    assert.deepEqual(await fs.readFile(join(out, name)), Buffer.from(stringifyCanonical(expected)));
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['legal', 'repository']);
 });
 // Scenario: Given a trusted existing physical parent, When publishing a new destination.
 // Purpose: Then publish both canonical documents and preserve the established inputHash.

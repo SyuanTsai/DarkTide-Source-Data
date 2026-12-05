@@ -58,7 +58,7 @@ async function main() {
     const names = { '--id': 'id', '--out': 'out', '--translation': 'translationPath', '--translation-commit': 'translationCommit' };
     const args = process.argv.slice(2);
     for (let i = 0; i < args.length; i += 2) {
-      const name = names[args[i]];
+      const name = Object.hasOwn(names, args[i]) ? names[args[i]] : undefined;
       if (!name || options[name] || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`Invalid argument: ${args[i]}`);
       options[name] = args[i + 1];
     }
