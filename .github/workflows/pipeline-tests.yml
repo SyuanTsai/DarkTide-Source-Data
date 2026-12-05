@@ -20,3 +20,45 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/pipeline/
+      - name: Test Web deployment notification
+        run: node --test tests/pipeline/web-handoff.test.mjs
+
+  notify-web:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.deleted == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Detect data changes
+        id: changes
+        shell: pwsh
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          foreach ($sha in @($env:BEFORE, $env:AFTER)) {
+            if ($sha -cnotmatch '^[0-9a-f]{40}$' -or $sha -ceq ('0' * 40)) {
+              throw 'Push endpoint must be a nonzero full lowercase commit SHA.'
+            }
+            git cat-file -e "$sha^{commit}"
+            if ($LASTEXITCODE -ne 0) { throw "Push endpoint commit is unavailable: $sha" }
+          }
+          git diff --quiet --no-ext-diff $env:BEFORE $env:AFTER -- data/ ':(exclude,glob,icase)data/**/*.md'
+          if ($LASTEXITCODE -eq 1) {
+            'changed=true' >> $env:GITHUB_OUTPUT
+          } elseif ($LASTEXITCODE -ne 0) {
+            throw "Unable to compare push endpoints (git exit $LASTEXITCODE)."
+          }
+          $global:LASTEXITCODE = 0
+      - name: Notify Web
+        if: steps.changes.outputs.changed == 'true'
+        shell: pwsh
+        env:
+          AFTER: ${{ github.event.after }}
+          GH_TOKEN: ${{ secrets.WEB_HANDOFF_TOKEN }}
+        run: |
+          gh workflow run deploy.yml --repo SyuanTsai/DarkTide-Web --ref main --raw-field "source_data_commit=$env:AFTER" --raw-field "source_data_handoff=true"
+          if ($LASTEXITCODE -ne 0) { throw "Web workflow dispatch failed (gh exit $LASTEXITCODE)." }
