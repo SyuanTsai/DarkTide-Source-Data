@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { cleanTestEnv } from './test-env.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -15,6 +17,35 @@ test('InterT10_D1 shared runner returns a schema-valid new explanation', runner,
   assert.deepEqual(output.explanation, answer.items[0].explanation);
   assert.equal(summary.simulatedRequests, 1); assert.equal(summary.apiCalls, 0); assert.equal(summary.retries, 0);
 });
+// Scenario: Given a valid fake answer and the fixed shared runner, when describe executes offline.
+// Purpose: the fake producer supplies a successful stop reason accepted by the existing strict decoder.
+test('InterT15_D1 fake response is accepted by the fixed runner', runner, async () => {
+  const input = await publishedInput(), answer = response(input), result = await describe(input, answer);
+  assert.equal(result.status, 0, result.stderr);
+  const output = await json(join(result.out, 'ai-output.json'));
+  const summary = await json(join(result.out, 'describe-summary.json'));
+  assert.equal(output.id, input.id);
+  assert.deepEqual(output.explanation, answer.items[0].explanation);
+  assert.equal(summary.apiCalls, 0);
+  assert.equal(summary.simulatedRequests, 1);
+});
+
+// Scenario: Given a response without a stop reason, when the fixed Skill decodes it.
+// Purpose: preserve the Skill's rejection of incomplete provider responses.
+test('InterT16_D1 missing stop reason remains rejected by the fixed runner', runner, () => {
+  const program = `from claude_runner.client import Response, _decode, ApiError
+from jsonschema import Draft202012Validator
+try:
+    _decode(Response(text='{"items":[]}', model='test', usage={}), Draft202012Validator({'type':'object'}), set())
+except ApiError as error:
+    assert error.code == 'api_request_failed', error.code
+else:
+    raise AssertionError('missing stop reason was accepted')`;
+  const result = spawnSync('python', ['-B', '-c', program], { encoding: 'utf8', windowsHide: true,
+    env: { ...cleanTestEnv(), APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(process.env.SYP365_SKILL_DIR, 'packages/claude-runner') } });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 // Scenario: Given malformed responses, when the shared schema and identity gates run. Purpose: leave no partial output or retries.
 for (const [number, kind, code] of [[20, 'section', 'invalid_output'], [30, 'identity', 'unit_id_mismatch'], [40, 'api', 'authentication']]) {
   test(`InterT${number}_D${number / 10} ${kind} failure produces no ai-output`, runner, async () => {
