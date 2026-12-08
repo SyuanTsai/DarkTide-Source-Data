@@ -118,7 +118,7 @@ def main():
                 raise ValueError('missing_fake_response')
             answer = json.loads(Path(args.fake_response).read_text(encoding='utf-8-sig'))
             response = ApiError(answer['apiError']) if 'apiError' in answer else Response(
-                text=json.dumps(answer, ensure_ascii=False), model=args.model,
+                text=json.dumps(answer, ensure_ascii=False), model=args.model, stop_reason='end_turn',
                 usage={'input_tokens': 0, 'output_tokens': 0})
             transport = FakeTransport([response])
         else:
