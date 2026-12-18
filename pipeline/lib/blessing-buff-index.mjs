@@ -1,4 +1,4 @@
-import {createSharedBindingGuard,invalidateReachable,applyCallMutations,verifiedBinding} from './lua-effects.mjs';
+import {createSharedBindingGuard,invalidateReachable,applyCallMutations,verifiedBinding,foreignTableSkip} from './lua-effects.mjs';
 import { parseLuaStatic, tokenizeLua } from './lua-static-reader.mjs';
 import { conditionalWrites } from './lua-effects.mjs';
 
@@ -190,7 +190,10 @@ export function staticBuffModules(reader) {
     }
     if(Number.isFinite(effects.analysis(file)?.dirtyFrom)||effects.moduleTainted(file)) {
       const dynamic=unknown('DYNAMIC_VALUE','不純或未知函式呼叫',file);
-      for(const n of [...env.values(),returned])invalidateReachable(n,{resolve:force,dynamic});
+      // Imported tables keep their own effects/escape guard (see foreignTableSkip).
+      // A module tainted by an external writer keeps full reachability revocation.
+      const skip=effects.moduleTainted(file)?()=>false:foreignTableSkip({file,ownerOf:n=>n?._file,rootOf:load,resolve:force,tainted:f=>effects.moduleTainted(f)});
+      for(const n of [...env.values(),returned])invalidateReachable(n,{resolve:force,dynamic,skip});
       if(force(returned)?.type!=='table')returned=dynamic;
     }
     returned ??= unknown('FUNCTION_GENERATED','模組沒有靜態回傳 table',file);

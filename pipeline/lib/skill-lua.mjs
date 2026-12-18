@@ -1,6 +1,6 @@
 import { tokenizeLua } from './lua-static-reader.mjs';
 import { conditionalWrites } from './lua-effects.mjs';
-import {createSharedBindingGuard,invalidateReachable,verifiedBinding,applyCallMutations} from './lua-effects.mjs';
+import {createSharedBindingGuard,invalidateReachable,verifiedBinding,applyCallMutations,foreignTableSkip} from './lua-effects.mjs';
 
 // A deliberately bounded Lua expression reader. It builds data, never runs Lua.
 // Unsupported operators/calls remain nodes and cannot become numeric values.
@@ -195,11 +195,14 @@ export function createSkillResolver(reader) {
     }
     if(Number.isFinite(effects.analysis(file)?.dirtyFrom)||effects.moduleTainted(file)) {
       const dynamic={type:'unknown',reason:'DYNAMIC_VALUE',file,line:1};
+      // Imported tables keep their own effects/escape guard (see foreignTableSkip).
+      // A module tainted by an external writer keeps full reachability revocation.
+      const skip=effects.moduleTainted(file)?()=>false:foreignTableSkip({file,ownerOf:n=>n.file,rootOf:returned,resolve,tainted:f=>effects.moduleTainted(f)});
       for(const [name,n] of pending.env) {
-        invalidateReachable(n,{resolve,dynamic});
+        invalidateReachable(n,{resolve,dynamic,skip});
         if(n?.type!=='table'&&n?.start>=effects.analysis(file).dirtyFrom)pending.env.set(name,dynamic);
       }
-      invalidateReachable(pending.returned,{resolve,dynamic});
+      invalidateReachable(pending.returned,{resolve,dynamic,skip});
       if(resolve(pending.returned)?.type!=='table')pending.returned=dynamic;
     }
     return pending;
