@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ENTITY_CATEGORIES, entityId, validateEntityFile, unbackedNumbers, checkEntityExplanation, composeEntityFile } from '../../pipeline/lib/entities.mjs';
+import { build as buildDifficulties } from '../../pipeline/entities/difficulties.mjs';
+
+const commit = '185d23f0469d9e90bf3db0f91dae99052ff35935';
+const item = (key, fields) => ({ id: `darktide:difficulty:${key}`, key, name: { en: key, zh: null, origin: 'internal' },
+  source: { commit, files: [{ path: 'scripts/settings/difficulty/danger_settings.lua', line: 3 }] }, values: { fields } });
+const extract = items => ({ schemaVersion: '1.3.0', category: 'difficulties', gameVersion: '1.14.3', sourceCommit: commit, textBatch: '27321032', items });
+const explanation = (effect, calculation = '') => ({ effect, conditions: '', calculation, notes: '', extra: '' });
+
+test('UnitE01 entity ids are built from the category kind and key', () => {
+  assert.equal(Object.keys(ENTITY_CATEGORIES).length, 11);
+  assert.equal(entityId('havocModifiers', 'buff_elites'), 'darktide:havoc_modifier:buff_elites');
+  assert.throws(() => entityId('skills', 'x'));
+  assert.throws(() => entityId('perks', 'Bad Key'));
+});
+
+test('UnitE02 extract validation rejects unsorted items, unknown reasons and foreign commits', () => {
+  assert.deepEqual(validateEntityFile('difficulties', extract([item('a', { x: { value: 1 } }), item('b', { y: { value: null, unknown: 'DYNAMIC_VALUE' } })])), []);
+  assert.ok(validateEntityFile('difficulties', extract([item('b', {}), item('a', {})])).some(e => /遞增/.test(e.message)));
+  assert.ok(validateEntityFile('difficulties', extract([item('a', { x: { value: null, unknown: 'GUESS' } })])).some(e => /unknown/.test(e.message)));
+  const foreign = item('a', {}); foreign.source.commit = '0'.repeat(40);
+  assert.ok(validateEntityFile('difficulties', extract([foreign])).some(e => /source\/commit/.test(e.path)));
+});
+
+test('UnitE03 numbers in text must come from values, including percent and complement forms', () => {
+  const fields = { reduction: { value: 0.94 }, ranks: { value: [3, 13] }, duration: { value: 15 }, unknown: { value: null, unknown: 'NOT_FOUND' } };
+  assert.deepEqual(unbackedNumbers('降低6%，持續15秒，3至13級', fields), []);
+  assert.deepEqual(unbackedNumbers('持續20秒', fields), [20]);
+});
+
+test('UnitE04 compose rejects missing, orphan and unbacked explanations', () => {
+  const ex = extract([item('a', { x: { value: 5 } })]);
+  assert.deepEqual(composeEntityFile(ex, { 'darktide:difficulty:a': explanation('提升5級。') }).errors, []);
+  assert.ok(composeEntityFile(ex, {}).errors.some(e => /缺少說明/.test(e.message)));
+  assert.ok(composeEntityFile(ex, { 'darktide:difficulty:a': explanation('提升5級。'), 'darktide:difficulty:z': explanation('x') }).errors.some(e => /對應/.test(e.message)));
+  assert.ok(checkEntityExplanation(ex.items[0], explanation('提升7級。')).length);
+  assert.ok(checkEntityExplanation(ex.items[0], explanation('')).length);
+});
+
+const DANGER = `local danger_levels = {
+	{
+		challenge = 2,
+		difficulty = 2,
+		display_name = "loc_low",
+		is_auric = false,
+		name = "uprising",
+		resistance = 2,
+		unlocks_at = 1,
+	},
+	{
+		challenge = CHALLENGE,
+		difficulty = 3,
+		display_name = "loc_mid",
+		is_auric = false,
+		name = "malice",
+		resistance = 3,
+		unlocks_at = 3,
+	},
+}
+return settings("DangerSettings", { danger_levels = danger_levels })`;
+const PLAYER = `local player_difficulty_settings = {}
+player_difficulty_settings.archetype_wounds = {
+	veteran = { 4, 3, 3, 2, 2 },
+	ogryn = { 5, 4, 4, 3, 3 },
+}
+return player_difficulty_settings`;
+const files = { 'scripts/settings/difficulty/danger_settings.lua': DANGER, 'scripts/settings/difficulty/player_difficulty_settings.lua': PLAYER };
+const reader = { exists: p => p in files, read: p => files[p], list: () => [] };
+const names = { loc_low: { en: 'Uprising', zh: '起義' } };
+const text = { lookup: k => names[k] ?? null };
+
+test('UnitE05 difficulties read danger levels and wounds by challenge; runtime values stay unknown', async () => {
+  const { items, problems } = await buildDifficulties({ reader, text, envelope: { sourceCommit: commit } });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(items.map(i => i.key), ['uprising', 'malice']);
+  const [up, mal] = items;
+  assert.deepEqual(up.name, { en: 'Uprising', zh: '起義', origin: 'official' });
+  assert.equal(up.values.fields.challenge.value, 2);
+  assert.equal(up.values.fields.base_wounds.value, 3);
+  assert.equal(up.values.fields.ogryn_base_wounds.value, 4);
+  assert.equal(mal.name.origin, 'internal');
+  assert.equal(mal.values.fields.challenge.value, null);
+  assert.equal(mal.values.fields.base_wounds.value, null);
+  assert.equal(mal.values.fields.unlock_level.value, 3);
+});
