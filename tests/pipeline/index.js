@@ -87,3 +87,4 @@ import './ai-describe.preflight.test.mjs';
 import './ai-describe.prove.test.mjs';
 import './ai-describe.runner.test.mjs';
 import './ai-describe.usage.test.mjs';
+import './official-template-lint.test.mjs';
