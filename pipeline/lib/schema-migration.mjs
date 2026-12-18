@@ -1,8 +1,9 @@
-export const RELEASE_SCHEMA_VERSION = '1.2.0';
-const supported = new Set(['1.0.0', '1.1.0', RELEASE_SCHEMA_VERSION]);
+export const RELEASE_SCHEMA_VERSION = '1.3.0';
+const supported = new Set(['1.0.0', '1.1.0', '1.2.0', RELEASE_SCHEMA_VERSION]);
 
 // Historical same-schema releases remain replayable. Only the current contract
 // accepts an older supported shape; callers must still validate the final data.
+// 1.3.0 keeps the four 1.2.0 category shapes and adds the single-entity files.
 export function checkSchemaMigration(from, to) {
   if (!supported.has(from) || !supported.has(to) ||
       (from !== to && to !== RELEASE_SCHEMA_VERSION))

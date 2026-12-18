@@ -17,7 +17,7 @@ export function anchorTarget(item, anchor) {
 }
 
 export function checkSchema12(category, file, item, path, items, add) {
-  const modern = file.schemaVersion === '1.2.0';
+  const modern = ['1.2.0', '1.3.0'].includes(file.schemaVersion);
   const fields = [
     [item.citations, '/citations'], [item.source?.valueSources, '/source/valueSources'],
     [item.source?.codeRefs, '/source/codeRefs'], [item.values?.mechanics, '/values/mechanics'],

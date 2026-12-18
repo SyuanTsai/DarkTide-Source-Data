@@ -16,6 +16,8 @@ import { ownedFixture } from '../fixtures/ai-describe/owned-fixture.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const id = 'darktide:blessing:weapon_trait_bespoke_arc_rifle_p1_power_bonus_on_continuous_fire';
+// Baselines below were recorded on the 1.13.4 publication; pin it so later releases do not move them.
+const pinned = '1.13.4';
 const backup = 'darktide:skill:adamant:adamant_charge_cooldown_reduction';
 const baselineHash = 'ab64997997204585726c00114ced6063594e30fb2fb67f591df856cf8b577710';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -33,8 +35,8 @@ async function dataHashes(dir = join(root, 'data')) {
 }
 async function verifyFixture(replaceItem) {
   const outDir = await temp();
-  const dirs = await makeCandidateAndExtract({ root, outDir, replaceItem });
-  dirs.previousDir = await makeSimulatedPrevious({ root, outDir });
+  const dirs = await makeCandidateAndExtract({ root, version: pinned, outDir, replaceItem });
+  dirs.previousDir = await makeSimulatedPrevious({ root, version: pinned, outDir });
   const translationPath = join(outDir, 'Translation.md');
   await writeFile(translationPath, '');
   return { dirs, translationPath };
@@ -96,9 +98,9 @@ test('UnitT02_P2 Windows classification follows native path segments and drives'
 
 // Scenario: Given published official data, when building one input. Purpose: protect schema and task-aware hashing.
 test('UnitT10_T1 published primary input locks effect and hashes the official task', async () => {
-  const published = await loadPublished(root);
+  const published = await loadPublished(root, pinned);
   const old = published.categories.blessings.value.items.find(item => item.id === id);
-  const input = await buildAiInput({ root, id });
+  const input = await buildAiInput({ root, version: pinned, id });
   assert.deepEqual(schemas.validate('ai-input.schema.json', input).errors, []);
   assert.equal(input.lockedEffect, old.explanation.effect);
   const content = { category: 'blessings' };
@@ -111,20 +113,20 @@ test('UnitT10_T1 published primary input locks effect and hashes the official ta
   assert.equal(input.inputHash, expected);
   assert.deepEqual(input.glossary, { source: null, matches: [] });
   assert.equal(input.outputFile, `ai/output/${id.replaceAll(':', '=')}.json`);
-  const provenance = await buildProvenance({ root, id });
+  const provenance = await buildProvenance({ root, version: pinned, id });
   assert.equal(provenance.inputSource, 'published-data@1.13.4');
   assert.equal(provenance.simulatedPrevious, true);
   const translationPath = join(await temp(), 'Translation.md');
   await writeFile(translationPath, `- ${old.name.en} - 測試譯名\n`);
-  const translated = await buildAiInput({ root, id, translationPath, translationCommit: 'a'.repeat(40) });
+  const translated = await buildAiInput({ root, version: pinned, id, translationPath, translationCommit: 'a'.repeat(40) });
   assert.equal(translated.glossary.source.commit, 'a'.repeat(40));
   assert.equal(translated.glossary.matches[0].zh, '測試譯名');
-  await assert.rejects(buildAiInput({ root, id: 'darktide:skill:missing' }), /Unknown/);
+  await assert.rejects(buildAiInput({ root, version: pinned, id: 'darktide:skill:missing' }), /Unknown/);
 });
 
 // Scenario: Given the alternate published skill, when building input. Purpose: cover both supported target categories.
 test('UnitT20_T2 backup skill produces schema-valid input', async () => {
-  const input = await buildAiInput({ root, id: backup });
+  const input = await buildAiInput({ root, version: pinned, id: backup });
   assert.deepEqual(schemas.validate('ai-input.schema.json', input).errors, []);
   assert.equal(input.category, 'skills');
   assert.equal(input.lockedEffect, input.previous.explanation.effect);
@@ -148,8 +150,8 @@ test('InterT25_P3 published data rejects an external directory before category r
 
 // Scenario: Given full published bytes, when simulating history. Purpose: prevent changes beyond the header or repo writes.
 test('InterT30_T3 simulated previous changes only header bytes outside repository', async () => {
-  const published = await loadPublished(root);
-  const previousDir = await makeSimulatedPrevious({ root, outDir: await temp() });
+  const published = await loadPublished(root, pinned);
+  const previousDir = await makeSimulatedPrevious({ root, version: pinned, outDir: await temp() });
   for (const category of CATEGORIES) {
     const actual = await readFile(join(previousDir, `${category}.json`));
     const original = published.categories[category].bytes;
@@ -157,13 +159,13 @@ test('InterT30_T3 simulated previous changes only header bytes outside repositor
     assert.equal(JSON.parse(actual).gameVersion, '1.13.3');
   }
   assert.match(await readFile(join(previousDir, 'SIMULATED-PREVIOUS.txt'), 'utf8'), /not historical/i);
-  await assert.rejects(makeSimulatedPrevious({ root, outDir: join(root, 'forbidden-proof') }), /outside|temporary/i);
+  await assert.rejects(makeSimulatedPrevious({ root, version: pinned, outDir: join(root, 'forbidden-proof') }), /outside|temporary/i);
 });
 
 // Scenario: Given four complete categories, when verifying unchanged candidates. Purpose: pin the established degraded baseline.
 test('InterT40_T4 full published baseline passes target with exactly B failures', async () => {
   const fixture = await verifyFixture();
-  const published = await loadPublished(root);
+  const published = await loadPublished(root, pinned);
   for (const category of CATEGORIES) {
     assert.deepEqual(await readFile(join(fixture.dirs.candidateDir, `${category}.json`)), published.categories[category].bytes);
     const extract = JSON.parse(await readFile(join(fixture.dirs.extractDir, `${category}.json`)));
@@ -184,7 +186,7 @@ test('InterT40_T4 full published baseline passes target with exactly B failures'
 
 // Scenario: Given a passing non-target item, when its candidate text gains an unsupported number. Purpose: prove B detects unrelated regressions.
 test('InterT50_T6 non-target numeric tampering changes the baseline failure set', async () => {
-  const published = await loadPublished(root);
+  const published = await loadPublished(root, pinned);
   const replacement = structuredClone(published.categories.skills.value.items.find(item => item.id === backup));
   replacement.explanation.notes += ' 987654321%';
   const fixture = await verifyFixture(replacement);
@@ -199,7 +201,7 @@ test('InterT60_T5 fixture workflow leaves git status and every data byte unchang
   const beforeStatus = status();
   const beforeData = await dataHashes();
   const fixture = await verifyFixture();
-  await buildAiInput({ root, id });
+  await buildAiInput({ root, version: pinned, id });
   await runVerifyExplicit({ root, ...fixture });
   assert.deepEqual(await dataHashes(), beforeData);
   // During development the new delivery files are uncommitted; after commit this also asserts a clean tree.

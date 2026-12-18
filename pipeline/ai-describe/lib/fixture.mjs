@@ -31,15 +31,24 @@ export async function outsideRepository(root, outDir) {
     throw new Error('Output must be in a temporary directory outside the repository');
 }
 
-export async function loadPublished(root) {
+// version pins a published version other than current; its header fields stand in for current.json.
+export async function loadPublished(root, version) {
   const bytes = await readFile(join(root, 'data/current.json'));
   const current = { bytes, value: JSON.parse(bytes) };
+  if (version !== undefined) {
+    if (!Array.isArray(current.value.versions) || !current.value.versions.includes(version)) throw new Error(`Unpublished version: ${version}`);
+    current.value = { ...current.value, gameVersion: version, path: `data/${version}` };
+  }
   const categories = {};
   const directory = resolve(root, current.value.path);
   if (!inside(resolve(root, 'data'), directory)) throw new Error('Published path must be inside data');
   for (const category of CATEGORIES) {
     const bytes = await readFile(join(directory, `${category}.json`));
     categories[category] = { bytes, value: JSON.parse(bytes) };
+  }
+  if (version !== undefined) {
+    const header = categories[CATEGORIES[0]].value;
+    current.value = { ...current.value, schemaVersion: header.schemaVersion, sourceCommit: header.sourceCommit, textBatch: header.textBatch };
   }
   return { current, categories };
 }
@@ -51,8 +60,8 @@ function findItem(published, id) {
   throw new Error(`Unknown published item: ${id}`);
 }
 
-export async function buildAiInput({ root, id, translationPath, translationCommit }) {
-  const published = await loadPublished(root);
+export async function buildAiInput({ root, id, translationPath, translationCommit , version }) {
+  const published = await loadPublished(root, version);
   const { category, item: previousItem, file } = findItem(published, id);
   const current = published.current.value;
   const item = pick(previousItem, ['id', 'key', 'name', 'official', 'values', 'source']);
@@ -80,8 +89,8 @@ export async function buildAiInput({ root, id, translationPath, translationCommi
   return input;
 }
 
-export async function buildProvenance({ root, id }) {
-  const published = await loadPublished(root);
+export async function buildProvenance({ root, id , version }) {
+  const published = await loadPublished(root, version);
   const { category } = findItem(published, id);
   return { inputSource: `published-data@${published.current.value.gameVersion}`, simulatedPrevious: true,
     id, category, publishedPath: `${published.current.value.path}/${category}.json`,
@@ -90,9 +99,9 @@ export async function buildProvenance({ root, id }) {
     limitation: 'Simulated previous, not historical; published data lacks effectFormats and text.json. Verify cannot independently lock the official effect.' };
 }
 
-export async function makeSimulatedPrevious({ root, outDir }) {
+export async function makeSimulatedPrevious({ root, outDir , version }) {
   await outsideRepository(root, outDir);
-  const published = await loadPublished(root);
+  const published = await loadPublished(root, version);
   const previousDir = join(outDir, 'simulated-previous');
   await mkdir(previousDir, { recursive: true });
   for (const category of CATEGORIES) {
@@ -111,9 +120,9 @@ export async function makeSimulatedPrevious({ root, outDir }) {
   return previousDir;
 }
 
-export async function makeCandidateAndExtract({ root, outDir, replaceItem }) {
+export async function makeCandidateAndExtract({ root, outDir, replaceItem , version }) {
   await outsideRepository(root, outDir);
-  const published = await loadPublished(root);
+  const published = await loadPublished(root, version);
   if (replaceItem) findItem(published, replaceItem.id);
   const current = published.current.value;
   const dirs = { candidateDir: join(outDir, 'candidate'), extractDir: join(outDir, 'extract'),

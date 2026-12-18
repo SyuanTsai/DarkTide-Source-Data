@@ -14,7 +14,7 @@ export function checkCitations(item, { schemaVersion, category, generated = true
       if (atPointer(item?.values, pointer) === undefined || !Object.hasOwn(item?.source?.valueSources ?? {}, pointer))
         failures.push(failure('text', 'V_CITATION_VALUE', path, '引用值必須存在且有 source.valueSources'));
   }
-  if (schemaVersion === '1.2.0' && ['skills','blessings'].includes(category) && generated) {
+  if (['1.2.0', '1.3.0'].includes(schemaVersion) && ['skills','blessings'].includes(category) && generated) {
     for (const section of ['effect','conditions','calculation','notes','extra']) {
       if (section === 'effect' && item?.explanation?.effectOrigin === 'official') continue;
       if (typeof item?.explanation?.[section] === 'string' && item.explanation[section].trim() &&

@@ -85,3 +85,24 @@ test('UnitE05 difficulties read danger levels and wounds by challenge; runtime v
   assert.equal(mal.values.fields.base_wounds.value, null);
   assert.equal(mal.values.fields.unlock_level.value, 3);
 });
+
+test('UnitE06 a 1.3.0 version directory requires every entity file and backed numbers', async () => {
+  const { mkdtempSync, cpSync, rmSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { checkVersionDir } = await import('../../pipeline/lib/data-files.mjs');
+  const { stringifyCanonical } = await import('../../pipeline/lib/canonical-json.mjs');
+  const src = new URL('../../data/1.14.3/', import.meta.url);
+  const root = mkdtempSync(join(tmpdir(), 'entity-dir-')), dir = join(root, '1.14.3');
+  try {
+    cpSync(src, dir, { recursive: true });
+    if (JSON.parse(readFileSync(join(dir, 'terms.json'), 'utf8')).schemaVersion !== '1.3.0') return;
+    assert.deepEqual(checkVersionDir(dir, '1.3.0').errors, []);
+    const perks = JSON.parse(readFileSync(join(dir, 'perks.json'), 'utf8'));
+    perks.items[0].explanation.effect += '持續987654秒。';
+    writeFileSync(join(dir, 'perks.json'), stringifyCanonical(perks));
+    assert.ok(checkVersionDir(dir, '1.3.0').errors.some(e => e.path.startsWith('/perks.json') && /987654/.test(e.message)));
+    rmSync(join(dir, 'modes.json'));
+    assert.ok(checkVersionDir(dir, '1.3.0').errors.some(e => e.path === '/modes.json'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

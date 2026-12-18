@@ -163,7 +163,7 @@ async function main() {
     const blank = { added: [], changed: [], removed: [], unchanged: [] };
     if (text === null) { report.categories[category] = { status: 'missing', reason: null, ...blank }; console.log(`缺少 extract：${category}（該類別保留上一版）`); continue; }
     const extract = parse(text, logical(file));
-    if (!extract || typeof extract !== 'object' || extract.category !== category || !['1.0.0', '1.1.0', '1.2.0'].includes(extract.schemaVersion) || !['ok', 'structure-mismatch'].includes(extract.status) || !Array.isArray(extract.items) || !Array.isArray(extract.problems) || !Array.isArray(extract.excluded) || !(extract.reason === null || typeof extract.reason === 'string') || typeof extract.scriptVersion !== 'string') throw new Error(`extract 格式錯誤：${logical(file)}`);
+    if (!extract || typeof extract !== 'object' || extract.category !== category || !['1.0.0', '1.1.0', '1.2.0', '1.3.0'].includes(extract.schemaVersion) || !['ok', 'structure-mismatch'].includes(extract.status) || !Array.isArray(extract.items) || !Array.isArray(extract.problems) || !Array.isArray(extract.excluded) || !(extract.reason === null || typeof extract.reason === 'string') || typeof extract.scriptVersion !== 'string') throw new Error(`extract 格式錯誤：${logical(file)}`);
     if (extractVersion && extractVersion !== extract.schemaVersion) throw new Error('extract schemaVersion 不一致');
     extractVersion = extract.schemaVersion;
     for (const key of fields) if (extract[key] !== run[key]) throw new Error(`${logical(file)} 的 ${key} 與 state 不符`);
@@ -175,7 +175,7 @@ async function main() {
       if (prevText !== null) { checked(checkDataFile(category, prevText, previousItems), logical(prevFile)); const prev = parse(prevText, logical(prevFile)); if (previousSchemaVersion && previousSchemaVersion !== prev.schemaVersion) throw new Error('資料檔 schemaVersion 不一致'); previousSchemaVersion = prev.schemaVersion; if (prev.gameVersion !== previousVersion) throw new Error(`${logical(prevFile)} 的 gameVersion 不符`); previous = prev.items; }
     }
     const diff = diffCategory(category, previous, extract.items);
-    if (['1.1.0','1.2.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)) {
+    if (['1.1.0', '1.2.0', '1.3.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)) {
       const oldById=new Map(previous.map(item=>[item.id,item])), newById=new Map(extract.items.map(item=>[item.id,item]));
       diff.unchanged=diff.unchanged.filter(id=>{
         const task=effectTaskFor(newById.get(id),textIndex,extract.effectFormats?.[id]);
@@ -190,7 +190,7 @@ async function main() {
     const oldMap = new Map(previous.map((item) => [item.id, item])), newMap = new Map(extract.items.map((item) => [item.id, item]));
     for (const change of ['added', 'changed', 'removed']) for (const id of diff[change]) {
       const item = newMap.get(id), old = oldMap.get(id);
-      const effectTask=change!=='removed' && ['1.1.0','1.2.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)?effectTaskFor(item,textIndex,extract.effectFormats?.[id]):undefined;
+      const effectTask=change!=='removed' && ['1.1.0', '1.2.0', '1.3.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)?effectTaskFor(item,textIndex,extract.effectFormats?.[id]):undefined;
       const inputHash = inputHashFor(category, change, item, old, effectTask);
       registrations.push({ id, category, change, inputHash });
       if (change !== 'removed') {
