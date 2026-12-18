@@ -43,3 +43,14 @@ test('UnitT30_已發布技能模板零錯誤', () => {
   assert.match(byKey.get('cryptic_discharge').explanation.effect, /接下來15秒內你的攻擊/);
   assert.equal(byKey.get('cryptic_redline_rending').explanation.effect, '極限電容達到3層或以上時，獲得+15%撕裂效果。');
 });
+
+// Scenario: Targeted Brutality states the elite refund without a unit in both en and zh (SYP-803, Fable decision 6.1).
+// Purpose: the published zh template and effect read "秒" for the elite value, and the scanner lists it as a notice only.
+test('UnitT40_針鋒相對精英返還補秒且只列提示', () => {
+  const current = JSON.parse(readFileSync('data/current.json', 'utf8'));
+  const data = JSON.parse(readFileSync(join(current.path, 'skills.json'), 'utf8'));
+  const item = data.items.find((x) => x.key === 'adamant_charge_cooldown_reduction');
+  assert.equal(item.official.zh, '每次擊中敵人時，技能冷卻時間縮短{cooldown:%s}秒。每次擊中精英敵人、專家敵人或巨獸時，則技能冷卻時間改為縮短{cooldown_elite:%s}秒。冷卻時間最多可以縮短{max_cooldown:%s}秒。');
+  assert.equal(item.explanation.effect, '每次擊中敵人時，技能冷卻時間縮短0.5秒。每次擊中精英敵人、專家敵人或巨獸時，則技能冷卻時間改為縮短1秒。冷卻時間最多可以縮短5秒。');
+  assert.deepEqual(types(item), ['notice:ZH_SECONDS_NOT_IN_EN:cooldown_elite', 'notice:ZH_SECONDS_NOT_IN_EN:max_cooldown']);
+});
