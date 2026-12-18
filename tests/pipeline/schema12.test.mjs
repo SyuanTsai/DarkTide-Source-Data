@@ -71,7 +71,7 @@ test('UnitT41_C2 pointer syntax', () => {
 
 // Scenario: mutate one valid field at a time. Purpose: reject only the named contract violation.
 for (const [name, mutate] of [
-  ['C0 unsupported version', f => { f.schemaVersion = '1.3.0'; }],
+  ['C0 unsupported version', f => { f.schemaVersion = '9.9.9'; }],
   ['C1 key pattern', f => { const x=f.items[0]; x.values.mechanics = { 'Bad': { value: 7 } }; x.source.valueSources = { '/mechanics/Bad': [location] }; }],
   ['C1 null requires unknown', f => { f.items[0].values.mechanics['buff.duration'].value=null; }],
   ['C1 param rejects extra', f => { f.items[0].values.mechanics['buff.duration'].extra=true; }],

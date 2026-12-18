@@ -53,7 +53,7 @@
    if ($run) {
      if ($run.gameVersion -notmatch '^\d+(?:\.\d+){1,3}$' -or $run.sourceCommit -notmatch '^[0-9a-f]{40}$' -or $run.textBatch -notmatch '^\d+$') { throw 'state.run 固定輸入無效' }
      $artifactPaths += 'data/current.json'
-     $artifactPaths += @('skills', 'weapons', 'blessings', 'terms' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
+     $artifactPaths += @('skills', 'weapons', 'blessings', 'terms', 'perks', 'stimms', 'enemies', 'events', 'havocModifiers', 'maelstromModifiers', 'blightMarks', 'bossPools', 'difficulties', 'encounters', 'modes' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
    }
    if (-not $resume) {
      Invoke-Git pull --ff-only
@@ -101,6 +101,7 @@
    - `node pipeline/extract-weapons.mjs`
    - `node pipeline/extract-blessings.mjs`
    - `node pipeline/extract-terms.mjs`
+   - `node pipeline/extract-entities.mjs`（schema 1.3.0 的 11 個單一實體類別；只取數，不寫說明）
 3. 差異：第一次正式執行 1.13.4 時，使用已驗證的 repo 外遷移 baseline 作為前版資料；路徑可依環境設定：
 
    ```powershell
@@ -119,13 +120,13 @@
 5. 檢查：第一次正式執行 1.13.4 時執行 `node pipeline/verify.mjs --previous-dir (Join-Path $migrationBaselineData '1.13.4')`，讓 candidate 與檢查使用同一份 baseline；後續版本執行 `node pipeline/verify.mjs`。未通過或沒有新說明的單一項目會先嘗試上述組合，組合失敗才保留上一版整筆內容並記錄原因；這不算失敗，繼續下一步。若輸出「整批停止」，跳到第 8 步。
    - `verify.mjs` 預設 `--issues off`，不建立 Issue。從 verify 報告的 `translationConflicts` 取得衝突清單，在第 8 步回報中列出；使用者決定要建立時，才另外執行 `--issues create`，在遠端公開的 Mods repo 建立 Issue，屬於對外發布。
 5a. damage profile 抽查：由獨立審查者（也就是和撰寫說明不同的 AI 執行環境）對照本次固定 Source-Code commit，逐一檢查抽樣的 damage profile 與來源位置、override 後的 attack／impact 端點及 binding 的 powerLevel；每個武器家族至少抽一個 profile，抽樣須涵蓋近戰多 target、遠程 near／far、powerLevel 明示與未明示。若任一類型不存在，記錄原因。記錄每筆的武器家族、武器／profile id、Source-Code commit 與 path:line、抽查欄位、來源值、輸出值及一致／不一致結果。任何不一致或無法完成必要抽查時立即整批停止，跳到第 8 步回報，不得 write 或 commit；回報列出上述明細及原因。接續已 completed 的 run 也須先抽查再 commit。
-6. 寫入：寫入 repo 前先確認第 3 步 diff 使用正確的資料目錄與結果、所有待寫項目均已撰寫或由 verify 完成組合／整筆沿用／排除決策，並已檢視組合失敗原因、第 5 步 verify 沒有整批停止，且第 5a 步抽查完成並一致；任何一項不符即停止。第一次正式執行 1.13.4 時執行 `node pipeline/write.mjs --previous-dir (Join-Path $migrationBaselineData '1.13.4')`，後續版本執行 `node pipeline/write.mjs`；再執行 `node pipeline/validate.mjs`。接續已 completed 的 run 時從 validate 開始。通過後執行以下 pwsh 指令，只加入該 run 的檔案，再 commit（訊息：`data: <遊戲版本> 內容更新`）、`git push`。
+6. 寫入：寫入 repo 前先確認第 3 步 diff 使用正確的資料目錄與結果、所有待寫項目均已撰寫或由 verify 完成組合／整筆沿用／排除決策，並已檢視組合失敗原因、第 5 步 verify 沒有整批停止，且第 5a 步抽查完成並一致；任何一項不符即停止。第一次正式執行 1.13.4 時執行 `node pipeline/write.mjs --previous-dir (Join-Path $migrationBaselineData '1.13.4')`，後續版本執行 `node pipeline/write.mjs`；接著執行 `node pipeline/write-entities.mjs --version <遊戲版本>`（讀取 `$env:DARKTIDE_PIPELINE_CLOUD_DIR/<遊戲版本>/entities/<類別>.json` 的 id→說明對照，說明中的每個阿拉伯數字都必須能由該項 values 推導，否則不寫入）；再執行 `node pipeline/validate.mjs`。schema 1.3.0 的版本目錄缺少任一實體檔時 validate 不會通過。接續已 completed 的 run 時從 validate 開始。通過後執行以下 pwsh 指令，只加入該 run 的檔案，再 commit（訊息：`data: <遊戲版本> 內容更新`）、`git push`。
 
    ```powershell
    $run = (Get-Content -Raw -LiteralPath pipeline/state.json | ConvertFrom-Json -ErrorAction Stop).run
    if (-not $run -or $run.gameVersion -notmatch '^\d+(?:\.\d+){1,3}$') { throw 'state.run 版本無效' }
    $artifactPaths = @('pipeline/state.json', 'data/current.json')
-   $artifactPaths += @('skills', 'weapons', 'blessings', 'terms' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
+   $artifactPaths += @('skills', 'weapons', 'blessings', 'terms', 'perks', 'stimms', 'enemies', 'events', 'havocModifiers', 'maelstromModifiers', 'blightMarks', 'bossPools', 'difficulties', 'encounters', 'modes' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
    Invoke-Git add -- @artifactPaths
    ```
 7. 部署：Source-Data 的 main push 含 `data/` 資料內容異動且 pipeline tests 通過後，會通知 Web 使用該次 push 的完整 commit 建置；純文件變更不通知。Web 驗證通過後，只有自動候選比已部署 SHA 更新才部署；相同或較舊的已知 SHA 會略過。回滾可使用 Web 的 `Deploy pinned Source-Data to Cloudflare` 手動入口指定舊的完整 commit SHA。若原資料 push 的測試或通知因暫時錯誤失敗，可重跑同一個 Actions run；若以沒有新資料差異的 commit 完成修正，通過 pipeline tests 後可用同一 Web 手動入口指定完整的 Source-Data SHA。啟用 Source-Data 通知前，須先完成 Web 接收與驗證的部署。

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+// Baselines in this file were recorded on the 1.13.4 publication; calls pin it.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { join, parse, toNamespacedPath } from 'node:path';
@@ -18,7 +19,7 @@ async function fixture(t) {
   return { dir, repo };
 }
 function run(repo, out) {
-  return spawnSync(process.execPath, ['pipeline/ai-describe/build-input.mjs', '--id', id, '--out', out],
+  return spawnSync(process.execPath, ['pipeline/ai-describe/build-input.mjs', '--published-version', '1.13.4', '--id', id, '--out', out],
     { cwd: repo, encoding: 'utf8', windowsHide: true });
 }
 async function publish(...args) {
@@ -137,8 +138,8 @@ test('InterT29_A1 standalone rejects unknown and inherited flags without output'
   assert.equal(r.status, 0, r.stderr); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
   const { buildAiInput, buildProvenance } = await import('../../pipeline/ai-describe/lib/fixture.mjs');
   const { stringifyCanonical } = await import('../../pipeline/lib/canonical-json.mjs');
-  for (const [name, expected] of [['ai-input.json', await buildAiInput({ root, id })],
-    ['input-provenance.json', await buildProvenance({ root, id })]])
+  for (const [name, expected] of [['ai-input.json', await buildAiInput({ root, version: '1.13.4', id })],
+    ['input-provenance.json', await buildProvenance({ root, version: '1.13.4', id })]])
     assert.deepEqual(await fs.readFile(join(out, name)), Buffer.from(stringifyCanonical(expected)));
   assert.deepEqual((await fs.readdir(dir)).sort(), ['legal', 'repository']);
 });
@@ -227,7 +228,7 @@ for (const [number, failure] of [['40', 'write'], ['50', 'close'], ['60', 'renam
   test(`InterT${number}_F1 CLI ${failure} failure retains staging and diagnostic`, async t => {
     const { repo } = await fixture(t), dir = await temp(), out = join(dir, 'out');
     const r = launch(process.execPath, ['--import', pathToFileURL(join(root, 'tests/fixtures/ai-describe/input-failure.mjs')).href,
-      'pipeline/ai-describe/build-input.mjs', '--id', id, '--out', out],
+      'pipeline/ai-describe/build-input.mjs', '--published-version', '1.13.4', '--id', id, '--out', out],
       { cwd: repo, encoding: 'utf8', windowsHide: true, env: { ...cleanTestEnv(), TEST_OUTPUT_FAILURE: failure } });
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, new RegExp(`ordinary ${failure} failure`));
@@ -293,7 +294,7 @@ test('InterT81_P1 prove equivalent relative entries reject existing output ident
   await fs.symlink(repo, link, process.platform === 'win32' ? 'junction' : 'dir');
   await fs.mkdir(out); await fs.writeFile(join(out, 'marker'), 'preserved');
   const before = await fs.readdir(dir), results = [repo, link].map(cwd =>
-    invoke(cwd, 'pipeline/ai-describe/prove.mjs', ['--failure-drill', '--id', id, '--out', out]));
+    invoke(cwd, 'pipeline/ai-describe/prove.mjs', ['--published-version', '1.13.4', '--failure-drill', '--id', id, '--out', out]));
   for (const r of results) {
     assert.equal(r.status, 2, r.stderr); assert.equal(r.stdout, '');
     assert.match(r.stderr, /Invalid output directory/);

@@ -11,27 +11,28 @@ import { contentHash, diffCategory } from '../../pipeline/lib/diff-core.mjs';
 import { composeCandidate } from '../../pipeline/lib/candidate.mjs';
 import { loadSchemas } from '../../pipeline/lib/json-schema.mjs';
 import { fixture, cli, commit } from './helpers.mjs';
+import { RELEASE_SCHEMA_VERSION as RELEASE } from '../../pipeline/lib/schema-migration.mjs';
 
 const previous = JSON.parse(readFileSync('pipeline/schema/examples/1.1.0-example/skills.json', 'utf8'));
 const version = { gameVersion: '2.0.0', sourceCommit: 'a'.repeat(40), textBatch: 'new' };
 
-// Scenario: an item from a 1.1 release fails verification against a 1.2 candidate.
-// Purpose: preserve its previous content while publishing a 1.2 envelope.
-test('UnitT10_retains a 1.1 item in a 1.2 candidate', () => {
-  const candidate = { ...previous, schemaVersion: '1.2.0' };
+// Scenario: an item from a 1.1 release fails verification against a current-release candidate.
+// Purpose: preserve its previous content while publishing a current-release envelope.
+test('UnitT10_retains a 1.1 item in a current-release candidate', () => {
+  const candidate = { ...previous, schemaVersion: RELEASE };
   const rows = [{ category: 'skills', id: previous.items[0].id, decision: 'kept-previous' }];
-  const final = composeFinal({ category: 'skills', status: 'ok', candidate, previous, rows, version, targetSchemaVersion: '1.2.0' });
-  assert.equal(final.schemaVersion, '1.2.0');
+  const final = composeFinal({ category: 'skills', status: 'ok', candidate, previous, rows, version, targetSchemaVersion: RELEASE });
+  assert.equal(final.schemaVersion, RELEASE);
   assert.deepEqual(final.items[0].source, previous.items[0].source);
   assert.deepEqual(final.items[0].explanation, previous.items[0].explanation);
   assert.deepEqual(final.items[0], retainItem(previous.items[0], previous));
 });
 
-// Scenario: a whole category fails extraction while another category targets 1.2.
+// Scenario: a whole category fails extraction while another category targets the current release.
 // Purpose: retained categories must use the same release envelope.
-test('UnitT20_retains a 1.1 category in a 1.2 envelope', () => {
-  const final = composeFinal({ category: 'skills', status: 'kept-previous', candidate: null, previous, rows: [], version, targetSchemaVersion: '1.2.0' });
-  assert.equal(final.schemaVersion, '1.2.0');
+test('UnitT20_retains a 1.1 category in a current-release envelope', () => {
+  const final = composeFinal({ category: 'skills', status: 'kept-previous', candidate: null, previous, rows: [], version, targetSchemaVersion: RELEASE });
+  assert.equal(final.schemaVersion, RELEASE);
   assert.deepEqual(final.items[0].source, previous.items[0].source);
 });
 
@@ -41,8 +42,8 @@ test('UnitT30_repeated retention preserves source errata citations and retainedF
   const old = structuredClone(previous), item = old.items[0];
   item.retainedFrom = {gameVersion:'0.1',sourceCommit:item.source.commit,textBatch:item.source.text.batch};
   for (const status of ['ok','kept-previous']) {
-    const final = composeFinal({category:'skills',status,candidate:{...old,schemaVersion:'1.2.0'},previous:old,
-      rows:[{category:'skills',id:item.id,decision:'kept-previous'}],version,targetSchemaVersion:'1.2.0'});
+    const final = composeFinal({category:'skills',status,candidate:{...old,schemaVersion:RELEASE},previous:old,
+      rows:[{category:'skills',id:item.id,decision:'kept-previous'}],version,targetSchemaVersion:RELEASE});
     assert.deepEqual(final.items, old.items);
     assert.deepEqual(old.items[0], item);
   }
@@ -51,7 +52,8 @@ test('UnitT30_repeated retention preserves source errata citations and retainedF
 // Scenario: a retained source or release target is unsupported, future, or a downgrade.
 // Purpose: neither item nor category fallback may silently relabel incompatible data.
 test('UnitT40_retention rejects unsupported versions downgrades and noncurrent upgrades', () => {
-  for (const [from,to] of [['1.2.0','1.1.0'],['1.1.0','1.0.0'],['1.0.0','1.1.0'],['9.0.0','1.2.0'],['unknown','1.2.0'],['1.1.0','1.3.0'],['1.1.0','unknown']]) {
+  // Downgrades, unsupported sources, non-current upgrades (1.0->1.1, 1.1->1.2) and future/unknown targets.
+  for (const [from,to] of [[RELEASE,'1.2.0'],['1.2.0','1.1.0'],['1.1.0','1.0.0'],['1.0.0','1.1.0'],['1.1.0','1.2.0'],['9.0.0',RELEASE],['unknown',RELEASE],['1.1.0','9.9.9'],['1.1.0','unknown']]) {
     for (const status of ['ok','kept-previous']) assert.throws(() => composeFinal({category:'skills',status,
       candidate:{...previous,schemaVersion:to},previous:{...previous,schemaVersion:from},
       rows:[{category:'skills',id:previous.items[0].id,decision:'kept-previous'}],version,targetSchemaVersion:to}), /schemaVersion/);
@@ -65,9 +67,9 @@ test('UnitT50_1.0 promotion accepts legal shapes and fails closed for missing cu
     const old = JSON.parse(readFileSync(`pipeline/schema/examples/0.0.0-example/${category}.json`));
     for (const status of ['ok','kept-previous']) {
     const rows = old.items.map(item=>({category,id:item.id,decision:'kept-previous'}));
-    const result = verifyMerged({[category]:{candidate:{...old,schemaVersion:'1.2.0'},previous:old}},
-      {[category]:{status}}, rows, undefined, version, '1.2.0');
-    assert.equal(result.merged[category].schemaVersion, '1.2.0');
+    const result = verifyMerged({[category]:{candidate:{...old,schemaVersion:RELEASE},previous:old}},
+      {[category]:{status}}, rows, undefined, version, RELEASE);
+    assert.equal(result.merged[category].schemaVersion, RELEASE);
     assert.equal(result.errors.length === 0, category !== 'weapons');
     if (category === 'weapons') assert.ok(result.errors.some(e => /curves|attackCombos|curveId/.test(e.path+e.message)));
     }
@@ -77,14 +79,14 @@ test('UnitT50_1.0 promotion accepts legal shapes and fails closed for missing cu
 const sample = category => JSON.parse(readFileSync(`pipeline/schema/examples/1.1.0-example/${category}.json`));
 const schemas = loadSchemas('pipeline/schema');
 // Scenario: normal and structure-mismatch extracts are written for both remaining categories.
-// Purpose: enforce the shared 1.2 release envelope, including validation of the normal items.
-for (const category of ['weapons','terms']) test(`UnitT60_${category} normal and structural fallback extracts use 1.2`, async t => {
+// Purpose: enforce the shared current release envelope, including validation of the normal items.
+for (const category of ['weapons','terms']) test(`UnitT60_${category} normal and structural fallback extracts use the current release`, async t => {
   const f = fixture(t), file = sample(category), {explanation,errata,...item} = file.items[0];
   for (const status of ['ok','structure-mismatch']) {
     await writeExtract({workDir:f.work,category,envelope:{gameVersion:file.gameVersion,sourceCommit:file.sourceCommit,textBatch:file.textBatch,
       scriptVersion:`pipeline/extract-${category}.mjs@1.2.0`,status,reason:status==='ok'?null:'changed structure'},items:status==='ok'?[item]:[]});
     const out = JSON.parse(readFileSync(join(f.work,'extract',`${category}.json`)));
-    assert.equal(out.schemaVersion,'1.2.0');
+    assert.equal(out.schemaVersion,RELEASE);
     assert.equal(out.status,status);
     assert.equal(validateExtractItems(category,[item],file).length,0);
     for (const x of out.items) {
@@ -129,7 +131,7 @@ for (const category of ['weapons','terms']) test(`InterT80_${category} fixed inp
   const r=cli(`extract-${category}.mjs`,args);assert.equal(r.status,0,r.stderr);
   const file=JSON.parse(readFileSync(join(f.work,'extract',`${category}.json`)));
   assert.equal(file.status,'ok');assert.ok(file.items.length>0);
-  assert.equal(file.schemaVersion,'1.2.0');assert.equal(file.scriptVersion,`pipeline/extract-${category}.mjs@1.2.0`);
+  assert.equal(file.schemaVersion,RELEASE);assert.equal(file.scriptVersion,`pipeline/extract-${category}.mjs@1.2.0`);
   const hashes=category==='weapons'?{
     'darktide:weapon:autogun_p1_m1':'c3e93276bf03a8f2468f6aad2b0316c442b2ed1c6457891a25b379de75e40033',
     'darktide:weapon:autogun_p1_m2':'b395027cbfe232c1fe6ccd4b1e55d2bae7e29ddc3a9be5437f911aa075951d04',

@@ -12,6 +12,7 @@ import { runVerify } from '../../pipeline/lib/verify/index.mjs';
 import { verifyMerged } from '../../pipeline/lib/verify/output.mjs';
 import { combineItem, composeFinal } from '../../pipeline/lib/verify/compose.mjs';
 import { runWrite } from '../../pipeline/lib/write.mjs';
+import { RELEASE_SCHEMA_VERSION } from '../../pipeline/lib/schema-migration.mjs';
 import { diffCategory } from '../../pipeline/lib/diff-core.mjs';
 
 const old = { gameVersion: '1.1.0', sourceCommit: 'b'.repeat(40), textBatch: 'old' };
@@ -152,6 +153,8 @@ test('InterT25_combination checks the current locked effect', async t => {
 // Purpose: keep legal cross-schema combinations available while rejecting invalid migrations.
 test('InterT27_combined accepts a supported predecessor with a valid promoted shape', async t => {
   const f = await fixture(t);
+  // Only the current release may promote an older supported predecessor, so this run targets it.
+  for (const c of CATEGORIES) f.extract[c].schemaVersion = f.candidate[c].schemaVersion = RELEASE_SCHEMA_VERSION;
   f.previous.weapons.schemaVersion = '1.1.0';
   f.candidate.weapons.items = [];
   assert.deepEqual(checkDataFile('weapons', stringifyCanonical(f.previous.weapons)).errors, []);
@@ -169,7 +172,7 @@ for (const path of ['verify', 'write']) test(`InterT28_combined rejects unmigrat
   assert.equal(rowFor(good, f.id).decision, 'combined');
   assert.deepEqual(rowFor(good, f.id).combinationFailures, []);
   assert.deepEqual(good.report.gates.output.errors, []);
-  f.previous.skills.schemaVersion = '1.3.0';
+  f.previous.skills.schemaVersion = '9.9.9';
   await f.save();
   const before = await readFile(f.state);
   if (path === 'verify') {
@@ -179,12 +182,12 @@ for (const path of ['verify', 'write']) test(`InterT28_combined rejects unmigrat
     assert.equal(result.report.gates.output.status, 'halted');
     assert.deepEqual(row.combinationFailures, []);
     assert.deepEqual(result.report.gates.output.errors, [{ code: 'SCHEMA_VERSION_MISMATCH', category: 'skills',
-      path: '/schemaVersion', message: 'schemaVersion 不允許保留提升：1.3.0 → 1.2.0' }]);
+      path: '/schemaVersion', message: 'schemaVersion 不允許保留提升：9.9.9 → 1.2.0' }]);
     assert.equal((await stateApi.readState(f.state)).run.status, 'halted');
   } else {
     await assert.rejects(runWrite({ root: f.root, state: f.state, report: f.options.report,
       candidateDir: f.options.candidateDir, extractDir: f.options.extractDir, previousDir: f.options.previousDir }),
-    /schemaVersion 不允許保留提升：1\.3\.0 → 1\.2\.0/);
+    /schemaVersion 不允許保留提升：9\.9\.9 → 1\.2\.0/);
     assert.deepEqual(await readFile(f.state), before);
   }
   await assert.rejects(readFile(join(f.root, 'data/current.json')), { code: 'ENOENT' });

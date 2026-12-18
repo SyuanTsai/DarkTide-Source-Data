@@ -111,6 +111,15 @@ Canonical JSON 的物件 key 按 UTF-16 排序，陣列保持順序；使用 com
 
 exit 0 表示完成；exit 1 表示候選檔變動、版本倒退、資料驗證或寫入錯誤；exit 2 表示參數、狀態、報告版本或輸入錯誤；halted 報告 exit 3 並印「檢查結果為整批停止，不寫入」。完成後執行 `node pipeline/validate.mjs`。輸出摘要不含時間戳，列出每類項目數、保留項目及原因、保留類別與空檔類別。
 
+## 單一實體類別（schema 1.3.0）
+
+schema 1.3.0 保留 skills／weapons／blessings／terms 的 1.2.0 形狀，另外每個版本目錄必須有 11 個單一實體檔：perks、stimms、enemies、events、havocModifiers、maelstromModifiers、blightMarks、bossPools、difficulties、encounters、modes。共用格式與檢查在 `lib/entities.mjs`，各類 extractor 在 `entities/<類別>.mjs`。
+
+- `node pipeline/extract-entities.mjs [--category a,b]`：依 Lua registry 選取項目，數值只來自靜態讀取；無法解析時輸出 `{value:null, unknown}`。用來計算數值的 Lua helper 以 sha256 釘選，內容變更時欄位變為 unknown 並回報 problem，需重新審查後更新釘選。
+- 說明放在 cloud 目錄的 `<版本>/entities/<類別>.json`（id → 五節說明）。只描述單一實體，不寫組合情境或關係圖；errata 固定為空陣列。
+- `node pipeline/write-entities.mjs --version <版本>`：檢查每個說明的阿拉伯數字都能由該項 values（原值、絕對值、百分比或補數形式）推導，全部通過才寫入；同時把該版本四個 1.2.0 檔的檔頭提升為 1.3.0，並在該版本為 current 時更新 current.json。
+- validate 對 1.3.0 版本目錄檢查 11 個檔的形狀、檔頭一致性與數字來源。
+
 ## 取數腳本（WP2）
 
 需要 Node 24 與 Git，不執行 Lua、不下載資料，也不安裝套件。所有來源檔案從已解析的 commit 物件讀取，工作目錄中的未提交修改不影響取數。

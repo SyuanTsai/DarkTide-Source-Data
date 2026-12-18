@@ -5,13 +5,16 @@ import { spawnSync } from './test-env.mjs';
 import { stringifyCanonical } from '../../pipeline/lib/canonical-json.mjs';
 import { emptyState, startRun, writeState } from '../../pipeline/lib/state.mjs';
 import { CATEGORIES, checkDataFile } from '../../pipeline/lib/data-files.mjs';
+import { RELEASE_SCHEMA_VERSION } from '../../pipeline/lib/schema-migration.mjs';
 
 export const read = file => JSON.parse(readFileSync(file,'utf8'));
 export const write = (file,value) => { mkdirSync(dirname(file),{recursive:true});writeFileSync(file,stringifyCanonical(value)); };
 
 // Each caller owns root. An explicit baseline remains separate from published data,
 // so interrupted or completed same-version writes never change the predecessor.
-export async function schemaAlignFixture(root, {whole=false, all=false, sameVersion=false, target='1.2.0'} = {}) {
+export async function schemaAlignFixture(root, {whole=false, all=false, sameVersion=false, target=RELEASE_SCHEMA_VERSION} = {}) {
+  // Targets from 1.2.0 on carry mechanics, value sources, code refs and citations.
+  const modern=!['1.0.0','1.1.0'].includes(target);
   const meta={gameVersion:'2.0.0',sourceCommit:'a'.repeat(40),textBatch:'new'};
   const old={gameVersion:sameVersion?'2.0.0':'1.0.0',sourceCommit:'b'.repeat(40),textBatch:'old'};
   const baseline=join(root,'immutable-baseline'),cloud=join(root,'cloud'),work=join(root,'work');
@@ -38,7 +41,7 @@ export async function schemaAlignFixture(root, {whole=false, all=false, sameVers
     extract.items=extract.items.map(({explanation,errata,retainedFrom,...x})=>x);
     for(const x of extract.items) {x.source.commit=meta.sourceCommit;x.source.text.batch=meta.textBatch;}
     if(category==='skills') {
-      if(target==='1.2.0') for(const x of extract.items) {
+      if(modern) for(const x of extract.items) {
         x.values.mechanics={'buff.duration':{value:14,unit:'seconds'}};
         x.source.valueSources={'/mechanics/buff.duration':[{path:'scripts/example.lua',line:7}]};
         x.source.codeRefs={'scripts/example.lua#templates.example':{path:'scripts/example.lua',symbol:'templates.example',sha256:'a'.repeat(64)}};
@@ -62,9 +65,9 @@ export async function schemaAlignFixture(root, {whole=false, all=false, sameVers
     const input=read(join(inputs,name));
     const output={schemaVersion:'1.0.0',id:input.id,inputHash:input.inputHash,
       explanation:{effect:'效果',conditions:'',calculation:'',notes:'持續14秒',extra:''},errata:[],
-      ...(target==='1.2.0'&&!input.id.endsWith(':second')&&!input.id.endsWith(':new')?{
+      ...(modern&&!input.id.endsWith(':second')&&!input.id.endsWith(':new')?{
         citations:[{section:'notes',text:'持續14秒',codeRefs:['scripts/example.lua#templates.example'],valueRefs:['/mechanics/buff.duration']}]}:{})};
-    if(target!=='1.2.0'&&(input.id.endsWith(':second')||input.id.endsWith(':new')))output.explanation.notes='持續987654秒';
+    if(!modern&&(input.id.endsWith(':second')||input.id.endsWith(':new')))output.explanation.notes='持續987654秒';
     write(join(base,'ai/output',name),output);success('diff',[...diffArgs,'--mark-described',input.id]);
   }
   const writeOptions={root,state,cloudDir:cloud,previousDir:baseline};

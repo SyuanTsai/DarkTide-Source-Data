@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+// Baselines in this file were recorded on the 1.13.4 publication; calls pin it.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ async function launch(id, mode = 'deny') {
   await mkdir(join(skill, 'packages/claude-runner/claude_runner'), { recursive: true });
   await writeFile(join(skill, 'packages/claude-runner/claude_runner/client.py'), '# process probe only');
   const r = spawnSync(process.execPath, ['--import', './tests/fixtures/ai-describe/runner-probe.mjs',
-    'pipeline/ai-describe/prove.mjs', '--id', id, '--out', out, '--skill-dir', skill, '--transport', 'anthropic'],
+    'pipeline/ai-describe/prove.mjs', '--published-version', '1.13.4', '--id', id, '--out', out, '--skill-dir', skill, '--transport', 'anthropic'],
     { cwd: root, env: { ...cleanTestEnv(), TEST_RUNNER_SENTINEL: marker, TEST_RUNNER_MODE: mode },
       encoding: 'utf8', windowsHide: true, timeout: 180000 });
   return { ...r, out, marker, summary: await json(join(out, 'run-summary.json')) };
@@ -22,7 +23,7 @@ for (const [number, id] of [[10, 'darktide:blessing:weapon_trait_bespoke_arc_rif
   // Scenario: Given a valid published target without lockedEffect, when requesting anthropic with a process probe.
   // Purpose: reject before any runner launch or paid call; generic input building remains supported.
   test(`InterT${number}_L${number / 10} unlocked ${id.split(':')[1]} is refused before runner starts`, async () => {
-    const input = await buildAiInput({ root, id });
+    const input = await buildAiInput({ root, version: '1.13.4', id });
     assert.equal(input.lockedEffect, undefined);
     if (number === 10) assert.equal(input.effectTask, 'translate-official-en');
     const r = await launch(id);
