@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {tokenizeLua,parseLuaStatic,getTableField} from './lua-static-reader.mjs';
 import {finiteHelperName} from './lua-finite-helpers.mjs';
 
-const BUILTINS=new Set(['require','settings','pairs','ipairs','type','select','rawget','unpack','Vector2','Vector3','Vector4','Quaternion','Color','Application.can_get_resource','upairs','string.format','Script.new_map','Script.new_array','Vector3Box','QuaternionBox','bit.bor',...['abs','floor','ceil','round','max','min','rad','degrees_to_radians','lerp'].map(n=>'math.'+n),...['clone','clone_instance','enum','keys','ukeys','unpack','contains','enum_from_array','index_lookup_table'].map(n=>'table.'+n)]);
+const BUILTINS=new Set(['require','settings','pairs','ipairs','type','select','rawget','unpack','Vector2','Vector3','Vector4','Quaternion','Color','Application.can_get_resource','upairs','string.format','Script.new_map','Script.new_array','Vector3Box','QuaternionBox','bit.bor',...['abs','floor','ceil','round','max','min','rad','degrees_to_radians','lerp','cos','sin','tan','sqrt'].map(n=>'math.'+n),...['clone','clone_instance','enum','keys','ukeys','unpack','contains','enum_from_array','index_lookup_table'].map(n=>'table.'+n)]);
 const MODELED=new Set(['table.merge','table.add_missing','table.append','table.make_unique','table.make_strict','table.set_readonly','table.shallow_copy','table.set','table.array_to_map','table.sort','table.insert','table.remove','table.clear','table.add_mirrored_entry','table.merge_recursive']);
 // Audited finite data DSLs already implemented by the registry/inheritance readers.
 // A changed token body is never accepted as that DSL. This list does not fold

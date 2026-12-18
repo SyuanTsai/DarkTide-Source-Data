@@ -280,7 +280,7 @@ export function createSkillResolver(reader) {
         if(/^(?:math\.|table\.|require$|settings$|unpack$)/.test(name)&&!builtinCallIntact(n))return unknown(n,'binding 未驗證');
         if(name==='require' && typeof scalar(n.args[0])==='string') return resolve(returned(scalar(n.args[0]).replace(/\.lua$/,'')+'.lua'),trace);
         if(name==='settings') return resolve(n.args[1],trace);
-        if(['table.enum','table.keys','unpack','table.unpack'].includes(name)) {
+        if(['table.enum','table.enum_from_array','table.keys','unpack','table.unpack'].includes(name)) {
           if(compositions.has(n)) return compositions.get(n);
           let values;
           if(name==='table.keys') {
@@ -288,6 +288,13 @@ export function createSkillResolver(reader) {
             if(table?.type!=='table') return unknown(n,'table.keys 非靜態 table');
             if(unknownKeys(table))return unknown(n,'DYNAMIC_VALUE');
             values=[...new Map(table.entries.map(e=>{const key=e.resolvedKey??(e.key?.type==='literal'?e.key:undefined);return [scalar(key,trace),key];})).values()];
+          } else if(name==='table.enum_from_array') {
+            // table.enum(...) is defined as table.enum_from_array({...}) in
+            // scripts/foundation/utilities/table.lua; keys equal the array values.
+            const table=resolve(n.args[0],trace);
+            if(table?.type!=='table') return unknown(n,'enum_from_array 非靜態 table');
+            if(table.entries.some(e=>e.key!==undefined&&e.key!==null&&typeof scalar(e.key,trace)!=='number'))return unknown(n,'DYNAMIC_VALUE');
+            values=table.entries.map(e=>resolve(e.value,trace));
           } else if(name==='unpack' || name==='table.unpack') {
             const table=resolve(n.args[0],trace);
             if(table?.type!=='table') return unknown(n,'unpack 非靜態 table');
@@ -301,7 +308,7 @@ export function createSkillResolver(reader) {
             }
           }
           const result=name==='unpack' || name==='table.unpack'?{...n,type:'spread',values}:
-            {...n,type:'table',entries:values.map((v,i)=>({key:name==='table.enum'?v:literal(i+1,n),value:v}))};
+            {...n,type:'table',entries:values.map((v,i)=>({key:name==='table.enum'||name==='table.enum_from_array'?v:literal(i+1,n),value:v}))};
           compositions.set(n,result);return result;
         }
         if(['table.clone','table.clone_instance','table.shallow_copy'].includes(name)) {

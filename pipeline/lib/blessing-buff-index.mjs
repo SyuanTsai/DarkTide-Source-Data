@@ -120,7 +120,7 @@ export function staticBuffModules(reader) {
         }
         return target;
       }
-      if(n.ref==='table.enum') {
+      if(n.ref==='table.enum'||n.ref==='table.enum_from_array') {
         const values=n.args.flatMap(arg=> {
           const value=evaluate(arg,env,file);
           return value?.type==='table'?value.entries.map(e=>force(e.value)):[value];

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createSkillResolver} from '../../pipeline/lib/skill-lua.mjs';
 import {createSharedBindingGuard} from '../../pipeline/lib/lua-effects.mjs';
 import {staticBuffModules} from '../../pipeline/lib/blessing-buff-index.mjs';
+import {parseLuaStatic,getTableField} from '../../pipeline/lib/lua-static-reader.mjs';
 const reader=s=>({exists:p=>p in s,read:p=>s[p],list:()=>[]});
 const shared='local S = {}\nS.fire = { ailment = "burning", priority = 10 }\nreturn S';
 const dirty=call=>`local Shared = require("shared")\nlocal templates = {}\nlocal scratch = { n = 1 }\ntemplates.x = { effects = Shared.fire, own = { duration = 4 } }\n${call}\nreturn templates`;
@@ -61,4 +62,27 @@ test('UnitT25_resolved helper writing an imported argument still taints it',()=>
  assert.equal(g.moduleTainted('settings.lua'),true);
  const r=createSkillResolver(reader(files));r.returned('templates.lua');
  assert.equal(r.get(r.returned('settings.lua'),'radius').reason,'DYNAMIC_VALUE');
+});
+
+// Scenario: 1.14.3 special_rules_settings switches to table.enum_from_array({...}),
+// which table.lua defines as the array form of table.enum. Purpose: enum keys
+// stay static in the skill, buff-index and eager readers.
+test('UnitT30_table.enum_from_array resolves like table.enum',()=>{
+ const files={'rules.lua':'local s = {}\ns.rules = table.enum_from_array({\n\t"quick_flash_grenade",\n\t"broker_missile_launcher",\n})\nreturn s'};
+ const r=createSkillResolver(reader(files));
+ assert.equal(r.get(r.get(r.returned('rules.lua'),'rules'),'broker_missile_launcher').value,'broker_missile_launcher');
+ const m=staticBuffModules(reader(files));
+ assert.equal(m.get(m.get(m.load('rules.lua'),'rules'),'quick_flash_grenade').value,'quick_flash_grenade');
+ const eager=parseLuaStatic(files['rules.lua'],{allowUnsupported:true,staticArithmetic:true});
+ assert.equal(getTableField(getTableField(eager.returned,'rules'),'quick_flash_grenade').value,'quick_flash_grenade');
+});
+
+// Scenario: 1.14.3 crossbow profiles call math.cos at top level next to shared
+// ArmorSettings keys. Purpose: pure trig built-ins do not make the module
+// dynamic, so imported enum keys in sibling modules stay static.
+test('UnitT35_pure math trig calls do not dirty a module',()=>{
+ const g=createSharedBindingGuard(reader({'x.lua':'local t = { margin = math.cos(1.571), root = math.sqrt(4) }\nreturn t'}));
+ assert.equal(Number.isFinite(g.analysis('x.lua').dirtyFrom),false);
+ const dirty=createSharedBindingGuard(reader({'x.lua':'local t = { margin = mystery(1.571) }\nreturn t'}));
+ assert.equal(Number.isFinite(dirty.analysis('x.lua').dirtyFrom),true);
 });

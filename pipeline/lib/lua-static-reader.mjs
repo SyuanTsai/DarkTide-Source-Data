@@ -677,7 +677,7 @@ class Parser {
     const finite=fn&&this.options.evaluateFinite?.(call,fn,n=>this.resolveBinding(n));
     if(call.provenPure)node.provenPure=true;
     if(finite)return finite;
-    if(this.staticArithmetic&&node.ref==='table.enum') {
+    if(this.staticArithmetic&&(node.ref==='table.enum'||node.ref==='table.enum_from_array')) {
       const args=node.args.flatMap(n=>{const v=this.resolveReference(n);return v?.type==='table'?getTableArray(v):[v];});
       if(args.every(n=>n?.type==='string'))return {...node,type:'table',entries:args.map(n=>({key:cloneNode(n),value:cloneNode(n)}))};
     }
