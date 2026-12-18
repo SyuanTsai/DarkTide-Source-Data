@@ -50,6 +50,16 @@ test('UnitT05_buff template 跨模組合併與欄位來源',()=>{
   assert.equal(reversed.walk(reversed.buffTemplate('child'),['duration']).node.reason,'DYNAMIC_VALUE');
 });
 
+// Scenario: 1.14.3 loader also defaults max_stacks_cap. Purpose: the audited
+// registry model still resolves templates statically instead of going dynamic.
+test('UnitT05b_1.14.3 buff loader 仍為靜態合併',()=>{
+  const files=new Map(['buff-base','buff-templates'].map(n=>[`${n}.lua`,readFileSync(path.join(fixtureRoot,`${n}.lua`),'utf8')]));
+  files.set('scripts/settings/buff/buff_templates.lua','local templates = {}\n'+readFileSync(new URL('./fixtures/review6/buff-loader-1.14.3.lua',import.meta.url),'utf8')+'_create_entry("buff-base")\n_create_entry("buff-templates")\nreturn templates');
+  const r=resolver(memory(files));
+  assert.deepEqual(r.buffTemplate('child').definition,{path:'buff-templates.lua',line:3});
+  for(const [key,value] of [['max_stacks',5],['duration',4],['extra',7]]) assert.equal(r.walk(r.buffTemplate('child'),[key])?.node?.value,value);
+});
+
 // Scenario: computed templates/conditionals/cycles and absent paths. Purpose: never manufacture static values.
 test('UnitT10_未知呼叫汙染模組，獨立 clone 不改 base',()=>{
   const files=new Map([

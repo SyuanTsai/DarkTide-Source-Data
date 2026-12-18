@@ -12,6 +12,14 @@ const DATA_HELPERS=new Map([
   "539f5156a3e5a4fc50fcf1feac6a30aa10e712a5d69483f51fcbda5688f79f0b",
   "_create_entry"
  ],
+ // 1.14.3 adds `if template.max_stacks and not template.max_stacks_cap then
+ // template.max_stacks_cap = template.max_stacks end`. The registry model
+ // copies entries without materializing loader defaults (name, buff_category,
+ // max_stacks_cap), so the audited behaviour is unchanged.
+ [
+  "ea18bd83c275c378ed7a33c32f7b83aa575dc51127bb4d593d9dcce48bec2101",
+  "_create_entry"
+ ],
  [
   "098e40150209e9f7bdc047dc06549154d8a3aecf0c1feaa6d432e1450d766b27",
   "_include_talents_definition"
