@@ -39,7 +39,7 @@ export function checkText(item, extracted, allowedNames, conflicts, table, locke
   else {
     for (const locale of ['en', 'zh']) {
       const missing = officialNumbers(item?.official?.[locale]).filter((token) => !matches(token, numeric.numbers) &&
-        !errata.some((entry) => extractNumbers(entry?.official).some((n) => n.value === token.value)));
+        !errata.some((entry) => entry?.kind !== 'text' && extractNumbers(entry?.official).some((n) => n.value === token.value)));
       if (missing.length) failures.push(failure('text', 'T_ERRATA_MISSING', `/official/${locale}`, `官方數字未附勘誤：${[...new Set(missing.map((n) => n.raw))].sort().join('、')}`));
     }
   }
@@ -59,6 +59,14 @@ export function checkErrata(item, versionItems = [item]) {
   for (const [i, entry] of errata.entries()) {
     const path = `/errata/${i}`;
     const target = entry?.anchor?.itemId === undefined ? item : versionItems.find(x => x?.id === entry.anchor.itemId);
+    if (entry?.kind === 'text') {
+      failures.push(...checkTextErratum(entry, target, path));
+      continue;
+    }
+    if (entry?.verification !== undefined) {
+      failures.push(failure('text', 'T_ERRATA_INVALID', path, '只有文字勘誤可以標示 verification'));
+      continue;
+    }
     const pointers = Array.isArray(entry?.valueRefs) ? entry.valueRefs : [];
     const refs = pointers.map(pointer => {
       const ref = atPointer(target?.values, pointer);
@@ -78,4 +86,42 @@ export function checkErrata(item, versionItems = [item]) {
       failures.push(failure('text', 'T_ERRATA_INVALID', path, '勘誤原文不符、未更正數字，或更正數字無法由引用值推導'));
   }
   return failures;
+}
+
+// A text erratum corrects wording or mechanics, not a single number. It must quote the
+// official text verbatim, cite source lines that belong to the item, and may only use
+// numbers that the item's own extracted values can produce. An erratum marked
+// verification:"unverified" records a claim whose numbers the extracted values cannot
+// confirm: it skips only the number derivation check and must be shown as unverified.
+export function checkTextErratum(entry, target, path) {
+  const failures = [];
+  const unverified = entry?.verification === 'unverified';
+  if (entry?.verification !== undefined && !unverified)
+    failures.push(failure('text', 'T_ERRATA_INVALID', path, 'verification 只能是 unverified'));
+  const official = entry?.anchor ? anchorTarget(target, entry.anchor) : target?.official?.[entry?.locale];
+  const corrected = typeof entry?.corrected === 'string' ? entry.corrected.trim() : '';
+  if (typeof entry?.official !== 'string' || !entry.official.trim() || typeof official !== 'string' || !official.includes(entry.official))
+    failures.push(failure('text', 'T_ERRATA_INVALID', path, '文字勘誤的原文必須逐字出自官方文字'));
+  if (!corrected || corrected === entry?.official?.trim())
+    failures.push(failure('text', 'T_ERRATA_INVALID', path, '文字勘誤必須提供不同於原文的更正文字'));
+  else if (/\{[^}]*\}|%[sd]|\$\{|TODO|TBD|FIXME|XXX|lorem|placeholder|<[^>]*>|待補|待確認|暫譯|（略）/i.test(corrected))
+    failures.push(failure('text', 'T_ERRATA_INVALID', path, '文字勘誤含有佔位文字或未替換的標記'));
+  else if (!unverified) {
+    const numeric = checkNumbers(target?.values, corrected);
+    const bad = numeric.failures.filter(f => f.code === 'T_NUMBER' || f.code === 'T_DIRECTION');
+    if (bad.length) failures.push(failure('text', 'T_ERRATA_INVALID', path, `文字勘誤的數字無法由資料推導：${bad.map(f => f.message).join('；')}`));
+  }
+  const allowed = sourcePaths(target);
+  const sources = Array.isArray(entry?.sources) ? entry.sources : [];
+  if (!sources.length || sources.some(s => !allowed.has(s?.path)))
+    failures.push(failure('text', 'T_ERRATA_SOURCE', path, '文字勘誤的來源必須是項目本身引用的原始碼檔案'));
+  return failures;
+}
+
+function sourcePaths(item) {
+  const paths = new Set();
+  for (const file of Array.isArray(item?.source?.files) ? item.source.files : []) if (typeof file?.path === 'string') paths.add(file.path);
+  for (const list of Object.values(item?.source?.valueSources ?? {})) for (const loc of Array.isArray(list) ? list : []) if (typeof loc?.path === 'string') paths.add(loc.path);
+  for (const ref of Object.values(item?.source?.codeRefs ?? {})) if (typeof ref?.path === 'string') paths.add(ref.path);
+  return paths;
 }

@@ -46,7 +46,10 @@ function parseArgs() {
 }
 async function optional(file) { try { return await readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
 function parse(text, file) { try { return JSON.parse(text); } catch { throw new Error(`JSON 格式錯誤：${file}`); } }
-async function readRewriteList(file, { retainedExplanations: markers = {} }, recordedRewrites) {
+// sameVersion: the data directory already publishes this run's game version (same-version
+// re-production). Every published explanation is then carried over unchanged, so any published
+// id may be rewritten even without a retained marker.
+async function readRewriteList(file, { retainedExplanations: markers = {} }, recordedRewrites, sameVersion = false) {
   const label = basename(file) || '--rewrite-retained';
   let text;
   try { text = await readFile(file, 'utf8'); }
@@ -64,7 +67,7 @@ async function readRewriteList(file, { retainedExplanations: markers = {} }, rec
     const category = Object.hasOwn(categories, type) ? categories[type] : undefined;
     const marker = Object.hasOwn(markers, id) ? markers[id] : undefined;
     if (marker && marker.category !== category) throw new Error(`沿用說明標記的類別與 ID 不符：${id}（${marker.category}）`);
-    if (!marker && !(category && recordedRewrites.has(id))) throw new Error(`找不到沿用說明標記：${id}`);
+    if (!marker && !(category && (recordedRewrites.has(id) || sameVersion))) throw new Error(`找不到沿用說明標記：${id}`);
     if (!byCategory.has(category)) byCategory.set(category, []);
     byCategory.get(category).push(id);
   }
@@ -137,8 +140,10 @@ async function main() {
   const work = resolve(options['--work-dir'] || join(repo, '.pipeline-work', run.gameVersion));
   const dataDir = resolve(options['--data-dir'] || join(repo, 'data'));
   const recordedRewrites = new Set(run.rewriteRetained);
+  const publishedText = Object.hasOwn(options, '--rewrite-retained') ? await optional(join(dataDir, 'current.json')) : null;
+  const sameVersion = publishedText !== null && parse(publishedText, 'current.json').gameVersion === run.gameVersion;
   const rewrite = Object.hasOwn(options, '--rewrite-retained')
-    ? await readRewriteList(options['--rewrite-retained'], state, recordedRewrites) : undefined;
+    ? await readRewriteList(options['--rewrite-retained'], state, recordedRewrites, sameVersion) : undefined;
   const omittedRewrites = [...recordedRewrites].filter(id =>
     Object.hasOwn(run.items, id) && !rewrite?.ids.has(id));
   if (omittedRewrites.length) throw new Error(`本輪已選取的沿用說明改寫項目不可移除：${omittedRewrites.sort().join('、')}。請帶同一份清單，或重新建立重產工作目錄`);
@@ -163,7 +168,7 @@ async function main() {
     const blank = { added: [], changed: [], removed: [], unchanged: [] };
     if (text === null) { report.categories[category] = { status: 'missing', reason: null, ...blank }; console.log(`缺少 extract：${category}（該類別保留上一版）`); continue; }
     const extract = parse(text, logical(file));
-    if (!extract || typeof extract !== 'object' || extract.category !== category || !['1.0.0', '1.1.0', '1.2.0'].includes(extract.schemaVersion) || !['ok', 'structure-mismatch'].includes(extract.status) || !Array.isArray(extract.items) || !Array.isArray(extract.problems) || !Array.isArray(extract.excluded) || !(extract.reason === null || typeof extract.reason === 'string') || typeof extract.scriptVersion !== 'string') throw new Error(`extract 格式錯誤：${logical(file)}`);
+    if (!extract || typeof extract !== 'object' || extract.category !== category || !['1.0.0', '1.1.0', '1.2.0', '1.3.0'].includes(extract.schemaVersion) || !['ok', 'structure-mismatch'].includes(extract.status) || !Array.isArray(extract.items) || !Array.isArray(extract.problems) || !Array.isArray(extract.excluded) || !(extract.reason === null || typeof extract.reason === 'string') || typeof extract.scriptVersion !== 'string') throw new Error(`extract 格式錯誤：${logical(file)}`);
     if (extractVersion && extractVersion !== extract.schemaVersion) throw new Error('extract schemaVersion 不一致');
     extractVersion = extract.schemaVersion;
     for (const key of fields) if (extract[key] !== run[key]) throw new Error(`${logical(file)} 的 ${key} 與 state 不符`);
@@ -175,7 +180,7 @@ async function main() {
       if (prevText !== null) { checked(checkDataFile(category, prevText, previousItems), logical(prevFile)); const prev = parse(prevText, logical(prevFile)); if (previousSchemaVersion && previousSchemaVersion !== prev.schemaVersion) throw new Error('資料檔 schemaVersion 不一致'); previousSchemaVersion = prev.schemaVersion; if (prev.gameVersion !== previousVersion) throw new Error(`${logical(prevFile)} 的 gameVersion 不符`); previous = prev.items; }
     }
     const diff = diffCategory(category, previous, extract.items);
-    if (['1.1.0','1.2.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)) {
+    if (['1.1.0', '1.2.0', '1.3.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)) {
       const oldById=new Map(previous.map(item=>[item.id,item])), newById=new Map(extract.items.map(item=>[item.id,item]));
       diff.unchanged=diff.unchanged.filter(id=>{
         const task=effectTaskFor(newById.get(id),textIndex,extract.effectFormats?.[id]);
@@ -190,7 +195,7 @@ async function main() {
     const oldMap = new Map(previous.map((item) => [item.id, item])), newMap = new Map(extract.items.map((item) => [item.id, item]));
     for (const change of ['added', 'changed', 'removed']) for (const id of diff[change]) {
       const item = newMap.get(id), old = oldMap.get(id);
-      const effectTask=change!=='removed' && ['1.1.0','1.2.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)?effectTaskFor(item,textIndex,extract.effectFormats?.[id]):undefined;
+      const effectTask=change!=='removed' && ['1.1.0', '1.2.0', '1.3.0'].includes(extract.schemaVersion) && ['skills','blessings'].includes(category)?effectTaskFor(item,textIndex,extract.effectFormats?.[id]):undefined;
       const inputHash = inputHashFor(category, change, item, old, effectTask);
       registrations.push({ id, category, change, inputHash });
       if (change !== 'removed') {

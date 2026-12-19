@@ -48,7 +48,7 @@ function locateFailures(candidate, extracted, failures, context, lockedEffect) {
       locations.push({ scope: 'immutable', section: null, token: failure.message });
     } else {
       const explicit = /^\/explanation\/(effect|conditions|calculation|notes|extra)(?:\/|$)/.exec(failure.path)?.[1];
-      const eligible = failure.code.startsWith('T_') && !['T_OFFICIAL_CHANGED', 'T_ERRATA_INVALID', 'T_ERRATA_UNKNOWN'].includes(failure.code) || explicit;
+      const eligible = failure.code.startsWith('T_') && !['T_OFFICIAL_CHANGED', 'T_ERRATA_INVALID', 'T_ERRATA_UNKNOWN', 'T_ERRATA_SOURCE'].includes(failure.code) || explicit;
       if (eligible) {
         const sections = explicit ? [explicit] : EXPLANATION_SECTIONS;
         // Coverage is an absence over the whole explanation; isolated sentences would give false positives.

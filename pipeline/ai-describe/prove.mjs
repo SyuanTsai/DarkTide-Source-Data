@@ -164,17 +164,18 @@ export async function prove(options) {
     const skillDir = options.skillDir ?? process.env.SYP365_SKILL_DIR;
     if (!skillDir) throw new Error('Skill directory is required');
     await readFile(join(skillDir, 'packages/claude-runner/claude_runner/client.py'));
-    const input = await buildAiInput({ root, id, translationPath: options.translationPath, translationCommit: options.translationCommit });
+    const version = options.publishedVersion;
+    const input = await buildAiInput({ root, id, version, translationPath: options.translationPath, translationCommit: options.translationCommit });
     if (typeof input.lockedEffect !== 'string' || !input.lockedEffect.trim()) {
       summary.code = 'locked_effect_required';
       throw new Error('Published proof requires a locked official effect');
     }
-    const provenance = await buildProvenance({ root, id });
+    const provenance = await buildProvenance({ root, id, version });
     summary.inputSource = provenance.inputSource;
     await write(join(out, 'ai-input.json'), input); await write(join(out, 'input-provenance.json'), provenance);
     let translationPath = options.translationPath;
     if (!translationPath) { translationPath = join(out, 'empty-Translation.md'); await writeFile(translationPath, ''); }
-    const published = await loadPublished(root), previous = published.categories[input.category].value.items.find(item => item.id === id);
+    const published = await loadPublished(root, version), previous = published.categories[input.category].value.items.find(item => item.id === id);
     const transport = options.failureDrill ? 'fake' : options.transport ?? 'fake';
     const args = ['--input', join(out, 'ai-input.json'), '--out', join(out, 'runner'), '--transport', transport,
       '--model', model, '--max-tokens', String(options.maxTokens ?? 8192), '--timeout', String(options.timeout ?? 300)];
@@ -223,13 +224,13 @@ export async function prove(options) {
     if (output.citations === undefined) delete candidate.citations; else candidate.citations = output.citations;
     assertOfficialEffect(input, candidate.explanation);
     await write(join(out, 'ai-output.json'), output);
-    const baselineDirs = await makeCandidateAndExtract({ root, outDir: join(out, 'baseline') });
-    baselineDirs.previousDir = await makeSimulatedPrevious({ root, outDir: out });
+    const baselineDirs = await makeCandidateAndExtract({ root, version, outDir: join(out, 'baseline') });
+    baselineDirs.previousDir = await makeSimulatedPrevious({ root, version, outDir: out });
     const baseline = await runVerifyExplicit({ root, dirs: baselineDirs, translationPath });
     assert.equal(baseline.exitCode, 0); assert.notEqual(baseline.report.result, 'halted');
     assert.equal(baseline.report.items.find(row => row.id === id)?.decision, 'pass');
     const before = await outputs(baselineDirs, input.gameVersion);
-    const dirs = await makeCandidateAndExtract({ root, outDir: out, replaceItem: candidate });
+    const dirs = await makeCandidateAndExtract({ root, version, outDir: out, replaceItem: candidate });
     dirs.previousDir = baselineDirs.previousDir;
     const checked = checkDataFile(input.category, await readFile(join(dirs.candidateDir, `${input.category}.json`), 'utf8'));
     assert.deepEqual(checked.errors, []);
@@ -262,7 +263,7 @@ export async function prove(options) {
 }
 export function parse(args) {
   const names = { '--id': 'id', '--out': 'out', '--skill-dir': 'skillDir', '--translation': 'translationPath',
-    '--translation-commit': 'translationCommit', '--transport': 'transport', '--model': 'model', '--max-tokens': 'maxTokens', '--timeout': 'timeout' };
+    '--translation-commit': 'translationCommit', '--transport': 'transport', '--model': 'model', '--max-tokens': 'maxTokens', '--timeout': 'timeout', '--published-version': 'publishedVersion' };
   const options = {};
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--failure-drill' && !options.failureDrill) { options.failureDrill = true; continue; }
@@ -273,6 +274,7 @@ export function parse(args) {
   if ((options.id !== undefined && !idPattern.test(options.id)) || !options.out || (options.transport && !['fake', 'anthropic'].includes(options.transport)) ||
       (options.maxTokens && (!/^\d+$/.test(options.maxTokens) || +options.maxTokens < 1 || +options.maxTokens > 8192)) ||
       (options.timeout && options.timeout !== '300') ||
+      (options.publishedVersion && !/^[0-9]+(\.[0-9]+){1,3}$/.test(options.publishedVersion)) ||
       (options.translationCommit && (!options.translationPath || !/^[0-9a-f]{40}$/i.test(options.translationCommit)))) throw new Error('Invalid arguments');
   return options;
 }

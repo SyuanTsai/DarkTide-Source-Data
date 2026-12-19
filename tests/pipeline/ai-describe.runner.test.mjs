@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+// Baselines in this file were recorded on the 1.13.4 publication; calls pin it.
 import { spawnSync } from 'node:child_process';
 import { cleanTestEnv } from './test-env.mjs';
 import assert from 'node:assert/strict';
@@ -145,8 +146,8 @@ test('InterT75_D7 faithful SDK paraphrase is adopted by existing verify', runner
   const output = await json(join(r.out, 'ai-output.json'));
   const candidate = { ...input.item, explanation: { ...output.explanation, effectOrigin: 'official' }, errata: output.errata,
     ...(output.citations === undefined ? {} : { citations: output.citations }) };
-  const dir = await temp(), dirs = await makeCandidateAndExtract({ root, outDir: dir, replaceItem: candidate });
-  dirs.previousDir = await makeSimulatedPrevious({ root, outDir: dir });
+  const dir = await temp(), dirs = await makeCandidateAndExtract({ root, version: '1.13.4', outDir: dir, replaceItem: candidate });
+  dirs.previousDir = await makeSimulatedPrevious({ root, version: '1.13.4', outDir: dir });
   const translationPath = join(dir, 'Translation.md'); await writeFile(translationPath, '');
   const verified = await runVerifyExplicit({ root, dirs, translationPath });
   assert.equal(verified.exitCode, 0); assert.equal(verified.report.items.find(x => x.id === input.id).decision, 'pass');

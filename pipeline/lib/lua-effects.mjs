@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {tokenizeLua,parseLuaStatic,getTableField} from './lua-static-reader.mjs';
 import {finiteHelperName} from './lua-finite-helpers.mjs';
 
-const BUILTINS=new Set(['require','settings','pairs','ipairs','type','select','rawget','unpack','Vector2','Vector3','Vector4','Quaternion','Color','Application.can_get_resource','upairs','string.format','Script.new_map','Script.new_array','Vector3Box','QuaternionBox','bit.bor',...['abs','floor','ceil','round','max','min','rad','degrees_to_radians','lerp'].map(n=>'math.'+n),...['clone','clone_instance','enum','keys','ukeys','unpack','contains','enum_from_array','index_lookup_table'].map(n=>'table.'+n)]);
+const BUILTINS=new Set(['require','settings','pairs','ipairs','type','select','rawget','unpack','Vector2','Vector3','Vector4','Quaternion','Color','Application.can_get_resource','upairs','string.format','Script.new_map','Script.new_array','Vector3Box','QuaternionBox','bit.bor',...['abs','floor','ceil','round','max','min','rad','degrees_to_radians','lerp','cos','sin','tan','sqrt'].map(n=>'math.'+n),...['clone','clone_instance','enum','keys','ukeys','unpack','contains','enum_from_array','index_lookup_table'].map(n=>'table.'+n)]);
 const MODELED=new Set(['table.merge','table.add_missing','table.append','table.make_unique','table.make_strict','table.set_readonly','table.shallow_copy','table.set','table.array_to_map','table.sort','table.insert','table.remove','table.clear','table.add_mirrored_entry','table.merge_recursive']);
 // Audited finite data DSLs already implemented by the registry/inheritance readers.
 // A changed token body is never accepted as that DSL. This list does not fold
@@ -10,6 +10,14 @@ const MODELED=new Set(['table.merge','table.add_missing','table.append','table.m
 const DATA_HELPERS=new Map([
  [
   "539f5156a3e5a4fc50fcf1feac6a30aa10e712a5d69483f51fcbda5688f79f0b",
+  "_create_entry"
+ ],
+ // 1.14.3 adds `if template.max_stacks and not template.max_stacks_cap then
+ // template.max_stacks_cap = template.max_stacks end`. The registry model
+ // copies entries without materializing loader defaults (name, buff_category,
+ // max_stacks_cap), so the audited behaviour is unchanged.
+ [
+  "ea18bd83c275c378ed7a33c32f7b83aa575dc51127bb4d593d9dcce48bec2101",
   "_create_entry"
  ],
  [
@@ -332,20 +340,20 @@ export function analyzeLuaEffects(source,{file='<lua>',imported=()=>null,importe
    const targets=expand(p.parts,scope),string=t[p.end]?.type==='string',paren=!string&&t[p.end]?.value==='(',stop=string?p.end:paren?close(p.end):close(p.end,'{','}'),args=p.method?[expand(p.parts.slice(0,-1),scope)]:[];let model=null;let start=p.end+1,depth=0;
    if(!paren)args.push(valueAt(p.end,scope));
    else for(let j=start;j<=stop;j++){if(j===stop||(t[j].value===','&&depth===0)){args.push(valueAt(start,scope));start=j+1;}if(['(','[','{'].includes(t[j].value))depth++;if([')',']','}'].includes(t[j].value))depth--;}
-   let safe=targets.size>0;const callShared=new Set(),results=new Set();
+   let safe=targets.size>0,opaqueCallee=targets.size===0;const callShared=new Set(),results=new Set();
    for(const target of targets) {
     if((BUILTINS.has(target)||MODELED.has(target)||pureBindings.has(target))&&bindingsIntact([target.split('.')[0],...(pureBindings.has(target)?['math']:[])])) {
      const index=['table.merge','table.merge_recursive','table.add_missing','table.append','table.make_unique','table.make_strict'].includes(target)?0:mutationArgument(target);
      // Consumers model literal helper names. An aliased callee still writes,
      // but cannot claim that the ordered AST model applied that mutation.
-     if(index!==null&&p.parts.join('.')!==target)safe=false;
+     if(index!==null&&p.parts.join('.')!==target){safe=false;opaqueCallee=true;}
      if(!inFunction&&index!==null&&[...(args[index]??[])].some(path=>[...opaqueReturns].some(id=>overlaps(path,id))))dirtyFrom=0;
      if(index!==null)for(const path of args[index]??[])if(![...allocations].some(a=>path===a||path.startsWith(a+'.'))){if(inFunction)impure=true;if(inFunction||!path.startsWith('!table:'+file+':'))record(path);}
-     if(['table.sort','table.array_to_map'].includes(target)&&args[1]?.size)for(const id of args[1]){const callback=resolveFn(id);if(!callback||invoke(callback,[],active).impure)safe=false;}
+     if(['table.sort','table.array_to_map'].includes(target)&&args[1]?.size)for(const id of args[1]){const callback=resolveFn(id);if(!callback||invoke(callback,[],active).impure){safe=false;opaqueCallee=true;}}
      continue;
     }
     const fn=resolveFn(target);
-    if(!fn||active.has(fn)){safe=false;continue;}
+    if(!fn||active.has(fn)){safe=false;opaqueCallee=true;continue;}
     if(targets.size===1&&finiteHelperName(fn)&&bindingsIntact(['math','table','MathUtils','rawget','type','select']))continue;
     if(targets.size===1&&finiteDataHelper(fn)&&bindingsIntact(['math','table','pairs','ipairs','upairs','require','type','string'])) {
      const sig=signature(fn);model={definition:sig,kind:DATA_HELPERS.get(sig),file:fn._file};
@@ -373,6 +381,8 @@ export function analyzeLuaEffects(source,{file='<lua>',imported=()=>null,importe
    if(!safe) {
     impure=true;for(const p of callShared)record(p);
     // All tables reachable through arguments may escape an unknown function.
+    // A resolved callee was invoked with these arguments above, so its actual
+    // writes (including writes through parameters) are already in callShared.
     const seen=new Set();const reachable=p=>{
      if(seen.has(p))return;seen.add(p);
      if(!p.startsWith('!'))record(p);
@@ -385,7 +395,7 @@ export function analyzeLuaEffects(source,{file='<lua>',imported=()=>null,importe
      }
      for(const [key,values] of slots)if(key.startsWith(p+'.'))for(const v of values)reachable(v);
     };
-    args.forEach(a=>a.forEach(reachable));
+    if(opaqueCallee)args.forEach(a=>a.forEach(reachable));
     if(!inFunction){dirtyFrom=Math.min(dirtyFrom,t[i].start);calls.push({start:t[i].start,end:t[stop].end,name:p.parts.join('.')});}
    }
   }
@@ -417,6 +427,28 @@ export function invalidateReachable(node,{resolve=n=>n,dynamic,seen=new Set(),sk
  if(node.possibleValues){for(const value of node.possibleValues)invalidateReachable(value,{resolve,dynamic,seen,skip});return;}
  if(node.type!=='table')return;node.dynamic=dynamic;
  for(const e of node.entries){const n=resolve(e.value);if(n?.type==='table'||n?.possibleValues){invalidateReachable(n,{resolve,dynamic,seen,skip});e.value=n;}else if(!['unknown','unsupported'].includes(n?.type))e.value=dynamic;}
+}
+
+/** Skip predicate for revoking a module made dynamic only by an unknown
+ * local call. A table is skipped when it is the exact AST object reachable
+ * from the returned value of another, untainted module: such imported tables
+ * keep their own effects/escape guard, and writes into them taint their owner.
+ * Ownership is checked lazily because imports may load during revocation;
+ * clones are new objects and are therefore not found in the owner's tree. */
+export function foreignTableSkip({file,ownerOf,rootOf,resolve=n=>n,tainted=()=>false}) {
+ const trees=new Map();
+ const tree=owner=>{
+  if(trees.has(owner))return trees.get(owner);
+  const owned=new Set();trees.set(owner,owned);
+  const walk=n=>{
+   n=resolve(n);if(!n||owned.has(n))return;
+   if(n.possibleValues){for(const v of n.possibleValues)walk(v);return;}
+   if(n.type!=='table')return;owned.add(n);
+   for(const e of n.entries)walk(e.value);
+  };
+  walk(rootOf(owner));return owned;
+ };
+ return n=>{const owner=ownerOf(n);return n?.type==='table'&&Boolean(owner)&&owner!==file&&!tainted(owner)&&tree(owner).has(n);};
 }
 
 /** Apply finite helper write summaries to actual AST identities. This is shared

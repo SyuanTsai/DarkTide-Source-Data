@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+// Baselines in this file were recorded on the 1.13.4 publication; calls pin it.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile, lstat, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -13,7 +14,7 @@ async function launch(t, mode, transport = 'anthropic', extra = []) {
   await mkdir(join(skill, 'packages/claude-runner/claude_runner'), { recursive: true });
   await writeFile(join(skill, 'packages/claude-runner/claude_runner/client.py'), '# local process probe');
   const run = spawnSync(process.execPath, ['--import', './tests/fixtures/ai-describe/usage-probe.mjs',
-    'pipeline/ai-describe/prove.mjs', '--out', out, '--skill-dir', mode === 'python-close' ? process.env.SYP365_SKILL_DIR : mode === 'missing-skill' ? join(dir, 'missing') : skill, '--transport', transport, ...extra],
+    'pipeline/ai-describe/prove.mjs', '--published-version', '1.13.4', '--out', out, '--skill-dir', mode === 'python-close' ? process.env.SYP365_SKILL_DIR : mode === 'missing-skill' ? join(dir, 'missing') : skill, '--transport', transport, ...extra],
     { cwd: root, env: { ...cleanTestEnv(), APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
       TEST_USAGE_MODE: mode, TEST_USAGE_EVENTS: events }, encoding: 'utf8', windowsHide: true, timeout: 180000 });
   return { ...run, out, summary: await json(join(out, 'run-summary.json')), events: await absent(events) ? '' : await readFile(events, 'utf8') };

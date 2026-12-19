@@ -88,7 +88,7 @@ export async function runVerify(inputOptions) {
       textIndex = loadTextIndex(textFile);
     const verifyItem = (category, entry, item, extracted, previous, schemaErrors, generated) => {
       const failures = checkValues(item, extracted, previous, schemaErrors);
-      const task = extracted && ['1.1.0', '1.2.0'].includes(entry.extract.schemaVersion) && ['skills', 'blessings'].includes(category)
+      const task = extracted && ['1.1.0', '1.2.0', '1.3.0'].includes(entry.extract.schemaVersion) && ['skills', 'blessings'].includes(category)
         ? effectTaskFor(extracted, textIndex, entry.extract.effectFormats?.[item.id]) : undefined;
       const text = checkText(item, extracted, allowedNames, report.translationConflicts, table, task?.lockedEffect, contextItems, codeNumbers);
       failures.push(...checkCitations(item, { schemaVersion: entry.candidate.schemaVersion, category, generated }));

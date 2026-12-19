@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { isCanonicalText } from './canonical-json.mjs';
 import { checkSchema12 } from './schema12.mjs';
 import { loadSchemas } from './json-schema.mjs';
+import { ENTITY_CATEGORIES, ENTITY_SCHEMA_VERSION, validateEntityFile, checkEntityExplanation } from './entities.mjs';
 const schemas = loadSchemas(fileURLToPath(new URL('../schema/', import.meta.url)));
 export const CATEGORIES = ['skills', 'weapons', 'blessings', 'terms'];
 const prefix = { skills: 'skill', weapons: 'weapon', blessings: 'blessing', terms: 'term' };
@@ -84,7 +85,7 @@ export function checkDataFile(category, text, versionItems) {
         last = t?.tier;
       });
     }
-    if (category === 'weapons' && ['1.1.0', '1.2.0'].includes(value.schemaVersion)) {
+    if (category === 'weapons' && ['1.1.0', '1.2.0', '1.3.0'].includes(value.schemaVersion)) {
       const curves = x.values?.curves, combos = x.values?.attackCombos;
       if (Array.isArray(curves)) {
         const ids = new Set(), expected = new Set();
@@ -205,5 +206,27 @@ export function checkVersionDir(dir, currentSchemaVersion) {
       });
   }
   errors.push(...checkFileConsistency(values));
+  if (values[0]?.value?.schemaVersion === ENTITY_SCHEMA_VERSION) errors.push(...checkEntityFiles(dir, values));
   return result(errors);
+}
+
+/** Schema 1.3.0 adds one file per single-entity category; every one is required and shares the version header. */
+function checkEntityFiles(dir, values) {
+  const errors = [], entityValues = [];
+  for (const category of Object.keys(ENTITY_CATEGORIES)) {
+    const at = `/${category}.json`;
+    let text, value;
+    try { text = readFileSync(join(dir, `${category}.json`), 'utf8'); }
+    catch (e) { errors.push({ path: at, message: e.message }); continue; }
+    if (!isCanonicalText(text)) errors.push({ path: at, message: 'not canonical JSON' });
+    try { value = JSON.parse(text); } catch { errors.push({ path: at, message: 'invalid JSON' }); continue; }
+    const fileErrors = validateEntityFile(category, value, { withExplanation: true });
+    if (Object.keys(value).some(k => !['schemaVersion', 'category', 'gameVersion', 'sourceCommit', 'textBatch', 'items'].includes(k)))
+      fileErrors.push({ path: '', message: '多餘檔頭欄位' });
+    if (!fileErrors.length) for (const item of value.items) fileErrors.push(...checkEntityExplanation(item, item.explanation));
+    errors.push(...fileErrors.map(e => ({ path: `${at}${e.path}`, message: e.message })));
+    entityValues.push({ category, value });
+  }
+  errors.push(...checkFileConsistency([values[0], ...entityValues]));
+  return errors;
 }

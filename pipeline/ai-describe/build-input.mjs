@@ -55,7 +55,7 @@ export async function publishOutputs(repository, destination, outputs, {
 async function main() {
   try {
     const options = {};
-    const names = { '--id': 'id', '--out': 'out', '--translation': 'translationPath', '--translation-commit': 'translationCommit' };
+    const names = { '--id': 'id', '--out': 'out', '--translation': 'translationPath', '--translation-commit': 'translationCommit', '--published-version': 'version' };
     const args = process.argv.slice(2);
     for (let i = 0; i < args.length; i += 2) {
       const name = Object.hasOwn(names, args[i]) ? names[args[i]] : undefined;
@@ -63,9 +63,10 @@ async function main() {
       options[name] = args[i + 1];
     }
     if (!options.id || !options.out) throw new Error('Required: --id <published id> --out <directory>');
+    if (options.version && !/^[0-9]+(\.[0-9]+){1,3}$/.test(options.version)) throw new Error('Invalid argument: --published-version');
     if (options.translationCommit && !options.translationPath) throw new Error('--translation-commit requires --translation');
     const input = await buildAiInput({ root, ...options });
-    const provenance = await buildProvenance({ root, id: options.id });
+    const provenance = await buildProvenance({ root, id: options.id, version: options.version });
     await publishOutputs(root, options.out, [
       ['ai-input.json', stringifyCanonical(input)], ['input-provenance.json', stringifyCanonical(provenance)],
     ]);

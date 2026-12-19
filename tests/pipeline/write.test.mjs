@@ -11,6 +11,7 @@ import { stringifyCanonical, writeCanonicalFile } from '../../pipeline/lib/canon
 import { emptyState, startRun, completeRun, writeState } from '../../pipeline/lib/state.mjs';
 import { itemFileName } from '../../pipeline/lib/cloud-dir.mjs';
 import { runWrite } from '../../pipeline/lib/write.mjs';
+import { writeEntityFiles } from './entity-files.mjs';
 
 const repo = resolve('.'), meta = { gameVersion: '1.2.0', sourceCommit: 'a'.repeat(40), textBatch: 'new' };
 const old = { gameVersion: '1.1.0', sourceCommit: 'b'.repeat(40), textBatch: 'old' };
@@ -491,7 +492,9 @@ test('InterT70_default state and missing extracts produce four empty files', asy
   // Diff may never create extract/ when every source category is missing.
   await rmdir(join(f.base, 'extract'));
   f.success(f.cli('verify', ['--root', f.root, '--cloud-dir', f.cloud, '--translation', join(f.root, 'Translation.md'), '--issues', 'off']));
-  f.success(f.cli('write', ['--root', f.root, '--cloud-dir', f.cloud])); f.validate();
+  f.success(f.cli('write', ['--root', f.root, '--cloud-dir', f.cloud]));
+  // With no extract the release target is the current schema; write-entities would add its entity files before validate.
+  writeEntityFiles(join(f.root, 'data', meta.gameVersion)); f.validate();
   for (const c of CATEGORIES) assert.deepEqual((await read(join(f.root, 'data', meta.gameVersion, `${c}.json`))).items, []);
   const empty = join(f.root, 'no-run'); await mkdir(empty);
   const result = f.cli('verify', ['--root', empty, '--issues', 'off']); assert.equal(result.status, 2); assert.match(result.stderr, /check-version/);

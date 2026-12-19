@@ -81,7 +81,7 @@ Canonical JSON 的物件 key 按 UTF-16 排序，陣列保持順序；使用 com
 
 唯讀查詢：`node pipeline/retained-explanations.mjs`，或 `node pipeline/retained-explanations.mjs --state <外部 state.json>`。輸出所有說明沿用中的 id、類別、explanationFrom、valuesChanged、officialChanged（JSON）；兩者皆 true 最前，任一 true 次之，再依 id，無需 cloud 或執行中的 run，也不寫入任何檔案。SYP-420 時優先處理 valuesChanged 或 officialChanged 的項目，並確認這份清單已經清空。
 
-要重新撰寫指定的沿用說明，執行 diff 時加上 `--rewrite-retained <ids.json>`。清單必須是可讀取、格式正確的 JSON 檔，內容為至少一個非空字串 ID 的陣列，且 ID 不得重複。每個 ID 須有 state 的 `retainedExplanations` 標記，或已記錄在 `run.rewriteRetained` 中。沿用標記的類別須與 ID 相符。該類別本輪 diff 的狀態須為 `ok`，且項目須為 `unchanged` 或 `changed`。驗證不符時，diff 會在寫入 state 或中間檔前失敗。此參數與 `--pending`、`--mark-described` 互斥，請分開執行。
+要重新撰寫指定的沿用說明，執行 diff 時加上 `--rewrite-retained <ids.json>`。清單必須是可讀取、格式正確的 JSON 檔，內容為至少一個非空字串 ID 的陣列，且 ID 不得重複。每個 ID 須有 state 的 `retainedExplanations` 標記，或已記錄在 `run.rewriteRetained` 中；同版本重產時（`--data-dir` 的 current.json 已指向本輪遊戲版本）已發布的說明全數原樣沿用，因此沒有標記的已發布 ID 也可列入，用於修訂說明或勘誤。沿用標記的類別須與 ID 相符。該類別本輪 diff 的狀態須為 `ok`，且項目須為 `unchanged` 或 `changed`。驗證不符時，diff 會在寫入 state 或中間檔前失敗。此參數與 `--pending`、`--mark-described` 互斥，請分開執行。
 
 符合條件的 `unchanged` 項目會列為 `changed`，和原本就是 `changed` 的項目一起走一般說明流程。AI input 的 `previous` 包含 repo 資料目前的說明、既有 citations 與 errata。撰寫 output 後以 `--mark-described <id>` 標記，再由 verify 清除實際改寫且通過的一般候選項標記。走組合或退回整筆沿用的項目會保留標記。
 
@@ -110,6 +110,15 @@ Canonical JSON 的物件 key 按 UTF-16 排序，陣列保持順序；使用 com
 `retainedFrom: { gameVersion, sourceCommit, textBatch }` 記錄保留項目最早的來源，連續保留不更新此欄位。validate 對這些項目的 source.commit／source.text.batch 比對 retainedFrom，而其 gameVersion 必須早於檔頭。普通項目仍須符合檔頭的 commit／batch。排序、id、anchor、valueRefs 等其餘檢查完全相同。此為選填欄位，既有 1.0.0 資料不需遷移。
 
 exit 0 表示完成；exit 1 表示候選檔變動、版本倒退、資料驗證或寫入錯誤；exit 2 表示參數、狀態、報告版本或輸入錯誤；halted 報告 exit 3 並印「檢查結果為整批停止，不寫入」。完成後執行 `node pipeline/validate.mjs`。輸出摘要不含時間戳，列出每類項目數、保留項目及原因、保留類別與空檔類別。
+
+## 單一實體類別（schema 1.3.0）
+
+schema 1.3.0 保留 skills／weapons／blessings／terms 的 1.2.0 形狀，另外每個版本目錄必須有 11 個單一實體檔：perks、stimms、enemies、events、havocModifiers、maelstromModifiers、blightMarks、bossPools、difficulties、encounters、modes。共用格式與檢查在 `lib/entities.mjs`，各類 extractor 在 `entities/<類別>.mjs`。
+
+- `node pipeline/extract-entities.mjs [--category a,b]`：依 Lua registry 選取項目，數值只來自靜態讀取；無法解析時輸出 `{value:null, unknown}`。用來計算數值的 Lua helper 以 sha256 釘選，內容變更時欄位變為 unknown 並回報 problem，需重新審查後更新釘選。
+- 說明放在 cloud 目錄的 `<版本>/entities/<類別>.json`（id → 五節說明）。只描述單一實體，不寫組合情境或關係圖。實體可帶選填 `official`（遊戲本身的說明文字，例如 maelstrom 的 `ui.description`）。errata 只接受文字勘誤 `{kind:"text",locale,official,corrected,sources}`，放在 `<版本>/entities/errata/<類別>.json`（id → errata[]，檔案可省略）；official 須逐字出自項目官方文字、更正數字須可由 values 推導、sources 須是項目本身的 source.files。
+- `node pipeline/write-entities.mjs --version <版本>`：檢查每個說明的阿拉伯數字都能由該項 values（原值、絕對值、百分比或補數形式）推導，全部通過才寫入；同時把該版本四個 1.2.0 檔的檔頭提升為 1.3.0，並在該版本為 current 時更新 current.json。
+- validate 對 1.3.0 版本目錄檢查 11 個檔的形狀、檔頭一致性與數字來源。
 
 ## 取數腳本（WP2）
 
@@ -223,6 +232,7 @@ node --test tests/pipeline/real-smoke.test.mjs
 - C3：僅 skills、blessings 可選填 `source.codeRefs`；weapons、terms 出現時拒收，包含空物件。key 為 `<path>#<symbol>`，pattern 為 `^[A-Za-z0-9_./-]+#[A-Za-z0-9_.:\[\]-]+$`。value 僅含必填 `path/symbol/sha256`；path、symbol 必須與 key 一致，sha256 為 64 個小寫 hex，不含行號。extractor 取完整 Lua symbol 定義（table constructor 或 function 本體），去除字串外的行註解與各種長括號註解，再去除所有 `\s`，以 UTF-8 算 sha256。
 - C4：skills、blessings 可選填 item 層 `citations`，每筆僅含 `section/text/codeRefs/valueRefs`。section 為 `effect/conditions/calculation/notes/extra`，text 非空，兩種 refs 都是唯一元素陣列，合計至少一筆。verify 要求 text 為對應 explanation 段落的子字串、codeRef 存在於 source.codeRefs、valueRef 可解析且在 source.valueSources 有 key。Web、Extension 不顯示 citations。
 - V-CITE：1.2.0 skills／blessings 本次由 AI 撰寫的 `conditions/calculation/notes/extra` 每個非空段落都須至少一筆同 section citation；非 `official` 的 effect 也適用。違反沿既有單項目降級流程，保留上一版；新項目沒有上一版則排除。未重新產生的舊說明不追補覆蓋。
+- C5a（schema 1.3.0）：errata 可帶 `kind`。省略或 `numeric` 時套用 C5；`kind:"text"` 為文字勘誤，valueRefs 可省略（非空 sources 仍必填）。verify 的 `checkTextErratum` 要求 official 逐字出自目標官方文字、corrected 非空且不同於原文、無佔位文字、數字可由目標 values 推導（T_ERRATA_INVALID），sources 路徑須屬於目標 item 的 source.files、valueSources 或 codeRefs（T_ERRATA_SOURCE）。1.0.0–1.2.0 資料檔禁止 kind。文字勘誤不參與 T_ERRATA_MISSING 的官方數字覆蓋。文字勘誤可另帶 `verification:"unverified"`（只限 kind:"text"），表示 corrected 的數字未能由目前擷取到的 values 自動比對（通常是抽取器尚未輸出該數字，並非與原始碼不符）；此時只略過數字推導檢查，其餘檢查不變，顯示端必須標示「數值未經自動比對」。
 - C5：**所有版本**的 errata 一律使用 `{locale,official,corrected,valueRefs,sources,anchor?}`；禁止單數 `valueRef` 與額外 key。valueRefs 為至少一筆 values JSON Pointer，sources 為至少一筆 `{path,line}`；來源針對固定 Source-Code e46b892。anchor 僅含 `field/locale/text/occurrence/itemId?/param?/tier?`，locale 須相同、text 非空、occurrence 為正整數。field 限 `official/name/displayParameter`；displayParameter 必須有 param；blessings 須指定存在的 1..4 tier，先查該階的 params key，再查根層 values.params key，其他項目只查根層 values.params key。其他 field 禁止 param、tier。itemId 須符合 item id pattern，目標存在於同版本任一類別；valueRefs 改在該目標的 values 解析。displayParameter 的 text 以查得的指定 param 顯示值定位。verify 仍拒絕未知參數、無官方數字差異或無法由引用值推導的勘誤。舊 examples 的單數 valueRef 已遷移，正式資料無 errata，未變動。
 - C6：沿原 key/name/official/values/aliases fingerprint，只有存在 source.codeRefs 時才額外加入 `{codeRefs:{refId:sha256}}`，使用 canonical JSON。沒有 codeRefs 的 item 雜湊保持逐位元相同；source.files、valueSources 與其行號不納入。
 

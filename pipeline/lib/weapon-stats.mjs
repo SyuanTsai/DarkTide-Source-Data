@@ -32,7 +32,9 @@ function setPath(root,keys,value,child) {
   if(node?.type!=='table')return false;
   let next=child(node,key);
   if(!next){next={type:'table',entries:[]};node.entries.push({key:{type:typeof key==='number'?'number':'string',value:key},value:next});}
-  if(i===keys.length-1){const e=node.entries.find(e=>e.value===next);e.value=value;}else node=next;
+  // A key reached only through computed/unknown fields has no static entry
+  // to replace; report the write as unsupported rather than guessing a target.
+  if(i===keys.length-1){const e=node.entries.find(e=>e.value===next);if(!e)return false;e.value=value;}else node=next;
  }
  return true;
 }

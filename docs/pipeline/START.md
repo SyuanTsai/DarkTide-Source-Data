@@ -53,7 +53,7 @@
    if ($run) {
      if ($run.gameVersion -notmatch '^\d+(?:\.\d+){1,3}$' -or $run.sourceCommit -notmatch '^[0-9a-f]{40}$' -or $run.textBatch -notmatch '^\d+$') { throw 'state.run 固定輸入無效' }
      $artifactPaths += 'data/current.json'
-     $artifactPaths += @('skills', 'weapons', 'blessings', 'terms' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
+     $artifactPaths += @('skills', 'weapons', 'blessings', 'terms', 'perks', 'stimms', 'enemies', 'events', 'havocModifiers', 'maelstromModifiers', 'blightMarks', 'bossPools', 'difficulties', 'encounters', 'modes' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
    }
    if (-not $resume) {
      Invoke-Git pull --ff-only
@@ -101,6 +101,7 @@
    - `node pipeline/extract-weapons.mjs`
    - `node pipeline/extract-blessings.mjs`
    - `node pipeline/extract-terms.mjs`
+   - `node pipeline/extract-entities.mjs`（schema 1.3.0 的 11 個單一實體類別；只取數，不寫說明）
 3. 差異：第一次正式執行 1.13.4 時，使用已驗證的 repo 外遷移 baseline 作為前版資料；路徑可依環境設定：
 
    ```powershell
@@ -114,18 +115,18 @@
 4. 說明：對狀態檔中還沒寫好說明的每個項目（`node pipeline/diff.mjs --pending` 會列出），讀取腳本給的該項目輸入，寫出五節說明（效果／條件／計算／補充／額外）與勘誤，存到腳本指定的位置，然後執行 `node pipeline/diff.mjs --mark-described <項目 id>`。一次處理一個項目。沒有新說明而上一版有同 id 時，verify 會先嘗試組合：非說明欄位取新 extract，explanation／citations／errata 取上一版；有本次 lockedEffect 時 effect 改用新官方文字並將 effectOrigin 設為 official；沒有時保留原值。組合不強制每段有 citation，但既有 citation 仍須檢查；通過逐項與合併後檢查才採用，否則退回整筆沿用。`V_NOT_DESCRIBED` 本身不阻擋組合；首次新增且沒有上一版仍會排除。
    - 1.1.0／1.2.0 祝福／技能輸入有 `lockedEffect` 時，`effect` 逐字照抄該全文，只另外撰寫 `conditions`／`calculation`／`notes`／`extra` 四節實際運作機制；candidate 會強制使用鎖定效果並設定 `effectOrigin: "official"`。
    - AI input 的 `dataSchemaVersion` 表示資料版本，AI I/O 外層仍為 1.0.0。1.2.0 技能／祝福輸出選填 `citations: [{section,text,codeRefs,valueRefs}]`；每個本次撰寫的非空機制段落必須有同 section 引用，非官方 effect 也適用。text 須出現在段落中，codeRefs 須來自輸入 source.codeRefs，valueRefs 須可解析並有 source.valueSources。只讀來源位置與雜湊不能當數值。
-   - 所有版本的勘誤使用 `{locale,official,corrected,valueRefs:[...],sources:[{path,line}],anchor?}`，兩個陣列至少一筆，禁止單數 valueRef。anchor 可選 `official/name/displayParameter`；displayParameter 須指定 param，祝福另指定 tier；跨 item 使用 itemId，valueRefs 在該 item.values 解析。詳細形狀與版本限制見 pipeline/README.md 的「schema 1.2.0」。
+   - 所有版本的勘誤使用 `{locale,official,corrected,valueRefs:[...],sources:[{path,line}],anchor?}`，兩個陣列至少一筆，禁止單數 valueRef。schema 1.3.0 起另有文字勘誤 `{kind:"text",locale,official,corrected,sources,anchor?}`，用來更正措辭或機制敘述：official 須逐字出自官方文字（含 `{param:%s}` 佔位），corrected 須不同於原文且不得有佔位文字，其中數字必須能由該 item 的 values 推導，sources 只能指向該 item 自身 source 引用的檔案；valueRefs 可省略。文字勘誤不抵銷官方數字的勘誤完整性檢查。數字無法由 values 自動比對的文字勘誤必須加 `verification:"unverified"`，verify 只略過數字推導，顯示端須標示「數值未經自動比對」；數值欄位本身仍只能來自腳本輸出。anchor 可選 `official/name/displayParameter`；displayParameter 須指定 param，祝福另指定 tier；跨 item 使用 itemId，valueRefs 在該 item.values 解析。詳細形狀與版本限制見 pipeline/README.md 的「schema 1.2.0」。
    - 有 `effectTask: "translate-official-en"` 時，依 `item.official.en` 與 `item.values` 翻譯效果，再寫四節機制；pipeline 會標示為「非官方翻譯」（`unofficial-translation`）。官方英文、繁中都沒有時，依 values 與 source 撰寫效果，未知值寫明未知，不可猜；pipeline 會標示為「非官方翻譯」。未知值不猜測。AI 輸出不得包含 `effectOrigin`。
 5. 檢查：第一次正式執行 1.13.4 時執行 `node pipeline/verify.mjs --previous-dir (Join-Path $migrationBaselineData '1.13.4')`，讓 candidate 與檢查使用同一份 baseline；後續版本執行 `node pipeline/verify.mjs`。未通過或沒有新說明的單一項目會先嘗試上述組合，組合失敗才保留上一版整筆內容並記錄原因；這不算失敗，繼續下一步。若輸出「整批停止」，跳到第 8 步。
    - `verify.mjs` 預設 `--issues off`，不建立 Issue。從 verify 報告的 `translationConflicts` 取得衝突清單，在第 8 步回報中列出；使用者決定要建立時，才另外執行 `--issues create`，在遠端公開的 Mods repo 建立 Issue，屬於對外發布。
 5a. damage profile 抽查：由獨立審查者（也就是和撰寫說明不同的 AI 執行環境）對照本次固定 Source-Code commit，逐一檢查抽樣的 damage profile 與來源位置、override 後的 attack／impact 端點及 binding 的 powerLevel；每個武器家族至少抽一個 profile，抽樣須涵蓋近戰多 target、遠程 near／far、powerLevel 明示與未明示。若任一類型不存在，記錄原因。記錄每筆的武器家族、武器／profile id、Source-Code commit 與 path:line、抽查欄位、來源值、輸出值及一致／不一致結果。任何不一致或無法完成必要抽查時立即整批停止，跳到第 8 步回報，不得 write 或 commit；回報列出上述明細及原因。接續已 completed 的 run 也須先抽查再 commit。
-6. 寫入：寫入 repo 前先確認第 3 步 diff 使用正確的資料目錄與結果、所有待寫項目均已撰寫或由 verify 完成組合／整筆沿用／排除決策，並已檢視組合失敗原因、第 5 步 verify 沒有整批停止，且第 5a 步抽查完成並一致；任何一項不符即停止。第一次正式執行 1.13.4 時執行 `node pipeline/write.mjs --previous-dir (Join-Path $migrationBaselineData '1.13.4')`，後續版本執行 `node pipeline/write.mjs`；再執行 `node pipeline/validate.mjs`。接續已 completed 的 run 時從 validate 開始。通過後執行以下 pwsh 指令，只加入該 run 的檔案，再 commit（訊息：`data: <遊戲版本> 內容更新`）、`git push`。
+6. 寫入：寫入 repo 前先確認第 3 步 diff 使用正確的資料目錄與結果、所有待寫項目均已撰寫或由 verify 完成組合／整筆沿用／排除決策，並已檢視組合失敗原因、第 5 步 verify 沒有整批停止，且第 5a 步抽查完成並一致；任何一項不符即停止。第一次正式執行 1.13.4 時執行 `node pipeline/write.mjs --previous-dir (Join-Path $migrationBaselineData '1.13.4')`，後續版本執行 `node pipeline/write.mjs`；接著執行 `node pipeline/write-entities.mjs --version <遊戲版本>`（讀取 `$env:DARKTIDE_PIPELINE_CLOUD_DIR/<遊戲版本>/entities/<類別>.json` 的 id→說明對照，說明中的每個阿拉伯數字都必須能由該項 values 推導，否則不寫入）；再執行 `node pipeline/validate.mjs`。schema 1.3.0 的版本目錄缺少任一實體檔時 validate 不會通過。接續已 completed 的 run 時從 validate 開始。通過後執行以下 pwsh 指令，只加入該 run 的檔案，再 commit（訊息：`data: <遊戲版本> 內容更新`）、`git push`。
 
    ```powershell
    $run = (Get-Content -Raw -LiteralPath pipeline/state.json | ConvertFrom-Json -ErrorAction Stop).run
    if (-not $run -or $run.gameVersion -notmatch '^\d+(?:\.\d+){1,3}$') { throw 'state.run 版本無效' }
    $artifactPaths = @('pipeline/state.json', 'data/current.json')
-   $artifactPaths += @('skills', 'weapons', 'blessings', 'terms' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
+   $artifactPaths += @('skills', 'weapons', 'blessings', 'terms', 'perks', 'stimms', 'enemies', 'events', 'havocModifiers', 'maelstromModifiers', 'blightMarks', 'bossPools', 'difficulties', 'encounters', 'modes' | ForEach-Object { "data/$($run.gameVersion)/$_.json" })
    Invoke-Git add -- @artifactPaths
    ```
 7. 部署：Source-Data 的 main push 含 `data/` 資料內容異動且 pipeline tests 通過後，會通知 Web 使用該次 push 的完整 commit 建置；純文件變更不通知。Web 驗證通過後，只有自動候選比已部署 SHA 更新才部署；相同或較舊的已知 SHA 會略過。回滾可使用 Web 的 `Deploy pinned Source-Data to Cloudflare` 手動入口指定舊的完整 commit SHA。若原資料 push 的測試或通知因暫時錯誤失敗，可重跑同一個 Actions run；若以沒有新資料差異的 commit 完成修正，通過 pipeline tests 後可用同一 Web 手動入口指定完整的 Source-Data SHA。啟用 Source-Data 通知前，須先完成 Web 接收與驗證的部署。
@@ -240,7 +241,7 @@ $pending = @(Invoke-RegenNode pipeline/diff.mjs --state $state --cloud-dir $clou
 $pending | Select-Object id,input,output
 ```
 
-**只有使用者要求重寫沿用說明（SYP-420）時**，從 `node pipeline/retained-explanations.mjs --state $state` 的查詢結果篩選本批要改寫的 ID，將 ID 字串陣列存成外部工作目錄中的 `ids.json`，再於上方第一個 diff 指令末尾加上 `--rewrite-retained <ids.json>`（代入實際檔案路徑）。清單一經使用，同一輪只能維持或擴大。`run.rewriteRetained` 中仍有登記的 ID 都必須保留，包括已到 `written` 的項目。verify 已清除沿用標記、類別缺少 extract 或結構不符時也適用。從未用過此參數的 run 維持一般 diff 行為。擴大清單、重跑 diff 或改動任何 output 後，write 前必須重跑 verify。verify 通過後請勿撤回或改回舊的 output。若要放棄改寫，請重新建立重產工作目錄。
+**只有使用者要求重寫沿用說明（SYP-420）或修訂已發布說明／勘誤時**，同版本重產可直接列入任何已發布 ID（不需沿用標記）；從 `node pipeline/retained-explanations.mjs --state $state` 的查詢結果篩選本批要改寫的 ID，將 ID 字串陣列存成外部工作目錄中的 `ids.json`，再於上方第一個 diff 指令末尾加上 `--rewrite-retained <ids.json>`（代入實際檔案路徑）。清單一經使用，同一輪只能維持或擴大。`run.rewriteRetained` 中仍有登記的 ID 都必須保留，包括已到 `written` 的項目。verify 已清除沿用標記、類別缺少 extract 或結構不符時也適用。從未用過此參數的 run 維持一般 diff 行為。擴大清單、重跑 diff 或改動任何 output 後，write 前必須重跑 verify。verify 通過後請勿撤回或改回舊的 output。若要放棄改寫，請重新建立重產工作目錄。
 
 diff 的前版指向 repo `data/`；後續所有 candidate／verify／write 的回退則使用未變的 `$prev`。檢查四類 extract 版本一致、來源 metadata、added/changed/removed/unchanged 與預期相符；結果出乎預期、來源不一致或腳本失敗時停止交給使用者。
 
