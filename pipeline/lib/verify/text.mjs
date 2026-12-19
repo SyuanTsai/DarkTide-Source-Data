@@ -63,6 +63,10 @@ export function checkErrata(item, versionItems = [item]) {
       failures.push(...checkTextErratum(entry, target, path));
       continue;
     }
+    if (entry?.verification !== undefined) {
+      failures.push(failure('text', 'T_ERRATA_INVALID', path, '只有文字勘誤可以標示 verification'));
+      continue;
+    }
     const pointers = Array.isArray(entry?.valueRefs) ? entry.valueRefs : [];
     const refs = pointers.map(pointer => {
       const ref = atPointer(target?.values, pointer);
@@ -86,9 +90,14 @@ export function checkErrata(item, versionItems = [item]) {
 
 // A text erratum corrects wording or mechanics, not a single number. It must quote the
 // official text verbatim, cite source lines that belong to the item, and may only use
-// numbers that the item's own extracted values can produce.
+// numbers that the item's own extracted values can produce. An erratum marked
+// verification:"unverified" records a claim whose numbers the extracted values cannot
+// confirm: it skips only the number derivation check and must be shown as unverified.
 export function checkTextErratum(entry, target, path) {
   const failures = [];
+  const unverified = entry?.verification === 'unverified';
+  if (entry?.verification !== undefined && !unverified)
+    failures.push(failure('text', 'T_ERRATA_INVALID', path, 'verification 只能是 unverified'));
   const official = entry?.anchor ? anchorTarget(target, entry.anchor) : target?.official?.[entry?.locale];
   const corrected = typeof entry?.corrected === 'string' ? entry.corrected.trim() : '';
   if (typeof entry?.official !== 'string' || !entry.official.trim() || typeof official !== 'string' || !official.includes(entry.official))
@@ -97,7 +106,7 @@ export function checkTextErratum(entry, target, path) {
     failures.push(failure('text', 'T_ERRATA_INVALID', path, '文字勘誤必須提供不同於原文的更正文字'));
   else if (/\{[^}]*\}|%[sd]|\$\{|TODO|TBD|FIXME|XXX|lorem|placeholder|<[^>]*>|待補|待確認|暫譯|（略）/i.test(corrected))
     failures.push(failure('text', 'T_ERRATA_INVALID', path, '文字勘誤含有佔位文字或未替換的標記'));
-  else {
+  else if (!unverified) {
     const numeric = checkNumbers(target?.values, corrected);
     const bad = numeric.failures.filter(f => f.code === 'T_NUMBER' || f.code === 'T_DIRECTION');
     if (bad.length) failures.push(failure('text', 'T_ERRATA_INVALID', path, `文字勘誤的數字無法由資料推導：${bad.map(f => f.message).join('；')}`));

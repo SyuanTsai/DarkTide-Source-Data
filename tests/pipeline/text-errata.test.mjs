@@ -68,3 +68,20 @@ test('UnitTE10_text erratum does not satisfy numeric errata coverage', () => {
   const failures = checkText(x, null, [], [], new Map()).failures;
   assert.ok(failures.some(f => f.code === 'T_ERRATA_MISSING' && f.path === '/official/en'));
 });
+// Scenario: a correction whose number no extracted value backs, marked unverified. Purpose: the claim is kept but flagged; other checks still apply.
+test('UnitTE11_unverified text erratum skips only the number check', () => {
+  assert.deepEqual(checkTextErratum(textEntry({ corrected: 'The bonus lasts 7 seconds.', verification: 'unverified' }), item(), '/errata/0'), []);
+  assert.deepEqual(codes(checkTextErratum(textEntry({ corrected: 'Gain {damage:%s} more.', verification: 'unverified' }), item(), '/errata/0')), ['T_ERRATA_INVALID']);
+  assert.deepEqual(codes(checkTextErratum(textEntry({ official: 'Gain 10% Damage.', verification: 'unverified' }), item(), '/errata/0')), ['T_ERRATA_INVALID']);
+  assert.deepEqual(codes(checkTextErratum(textEntry({ sources: [{ path: 'scripts/other.lua', line: 1 }], verification: 'unverified' }), item(), '/errata/0')), ['T_ERRATA_SOURCE']);
+  assert.deepEqual(codes(checkTextErratum(textEntry({ verification: 'checked' }), item(), '/errata/0')), ['T_ERRATA_INVALID']);
+});
+// Scenario: verification on a numeric erratum or an unknown value. Purpose: only text errata may be marked unverified.
+test('UnitTE12_verification is limited to text errata', () => {
+  assert.equal(schemas.validate('skills.schema.json', dataFile('1.3.0', [realItem([realText({ verification: 'unverified' })])])).valid, true);
+  assert.equal(schemas.validate('skills.schema.json', dataFile('1.3.0', [realItem([realText({ verification: 'checked' })])])).valid, false);
+  const { kind, ...numeric } = realText();
+  assert.equal(schemas.validate('skills.schema.json', dataFile('1.3.0', [realItem([{ ...numeric, valueRefs: ['/params'], verification: 'unverified' }])])).valid, false);
+  const x = item([{ locale: 'en', official, corrected: 'Gain 10% Damage.', valueRefs: ['/params/damage'], sources: [{ path: 'scripts/a.lua', line: 3 }], verification: 'unverified' }]);
+  assert.ok(codes(checkErrata(x)).includes('T_ERRATA_INVALID'));
+});
