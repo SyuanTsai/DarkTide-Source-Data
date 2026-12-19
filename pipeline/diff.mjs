@@ -46,7 +46,10 @@ function parseArgs() {
 }
 async function optional(file) { try { return await readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
 function parse(text, file) { try { return JSON.parse(text); } catch { throw new Error(`JSON 格式錯誤：${file}`); } }
-async function readRewriteList(file, { retainedExplanations: markers = {} }, recordedRewrites) {
+// sameVersion: the data directory already publishes this run's game version (same-version
+// re-production). Every published explanation is then carried over unchanged, so any published
+// id may be rewritten even without a retained marker.
+async function readRewriteList(file, { retainedExplanations: markers = {} }, recordedRewrites, sameVersion = false) {
   const label = basename(file) || '--rewrite-retained';
   let text;
   try { text = await readFile(file, 'utf8'); }
@@ -64,7 +67,7 @@ async function readRewriteList(file, { retainedExplanations: markers = {} }, rec
     const category = Object.hasOwn(categories, type) ? categories[type] : undefined;
     const marker = Object.hasOwn(markers, id) ? markers[id] : undefined;
     if (marker && marker.category !== category) throw new Error(`沿用說明標記的類別與 ID 不符：${id}（${marker.category}）`);
-    if (!marker && !(category && recordedRewrites.has(id))) throw new Error(`找不到沿用說明標記：${id}`);
+    if (!marker && !(category && (recordedRewrites.has(id) || sameVersion))) throw new Error(`找不到沿用說明標記：${id}`);
     if (!byCategory.has(category)) byCategory.set(category, []);
     byCategory.get(category).push(id);
   }
@@ -137,8 +140,10 @@ async function main() {
   const work = resolve(options['--work-dir'] || join(repo, '.pipeline-work', run.gameVersion));
   const dataDir = resolve(options['--data-dir'] || join(repo, 'data'));
   const recordedRewrites = new Set(run.rewriteRetained);
+  const publishedText = Object.hasOwn(options, '--rewrite-retained') ? await optional(join(dataDir, 'current.json')) : null;
+  const sameVersion = publishedText !== null && parse(publishedText, 'current.json').gameVersion === run.gameVersion;
   const rewrite = Object.hasOwn(options, '--rewrite-retained')
-    ? await readRewriteList(options['--rewrite-retained'], state, recordedRewrites) : undefined;
+    ? await readRewriteList(options['--rewrite-retained'], state, recordedRewrites, sameVersion) : undefined;
   const omittedRewrites = [...recordedRewrites].filter(id =>
     Object.hasOwn(run.items, id) && !rewrite?.ids.has(id));
   if (omittedRewrites.length) throw new Error(`本輪已選取的沿用說明改寫項目不可移除：${omittedRewrites.sort().join('、')}。請帶同一份清單，或重新建立重產工作目錄`);

@@ -255,6 +255,18 @@ test('InterT25_same-version whole-item retention halts verify and blocks write',
   assert.deepEqual(await readFile(f.state), stateBeforeWrite);
 });
 
+// Scenario: same-version re-production selects a published item that has no retained marker. Purpose: accept it, because every published explanation is carried over unchanged, and enroll it as changed.
+test('InterT27_same-version list accepts a published item without a retained marker', async t => {
+  const f = await setupRewriteForVerify(t);
+  assert.ok(!Object.hasOwn((await read(f.state)).retainedExplanations, unmarked));
+  await save(f.list, [skill, blessing, unmarked]);
+  f.run(...f.rewrite);
+  const state = await read(f.state);
+  assert.equal(state.run.items[unmarked].change, 'changed');
+  assert.deepEqual(state.run.rewriteRetained, [skill, blessing, unmarked].sort());
+  assert.ok((await f.report()).categories.terms.changed.includes(unmarked));
+});
+
 // Scenario: the same list is reused after marking one item described, then omitted. Purpose: preserve bytes and stage on resume and reject omission without removing registrations.
 test('InterT30_repeating the list preserves bytes and described stage', async t => {
   const f = await setup(t);
