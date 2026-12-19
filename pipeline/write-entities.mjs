@@ -22,7 +22,9 @@ try {
   for (const category of Object.keys(ENTITY_CATEGORIES)) {
     const extract = read(path.join(wd, 'extract', `${category}.json`));
     if (extract.gameVersion !== a.version) throw new Error(`${category} extract 版本不符：${extract.gameVersion}`);
-    const result = composeEntityFile(extract, read(path.join(cloud, a.version, 'entities', `${category}.json`)));
+    // Optional text errata: <cloud>/<version>/entities/errata/<category>.json (id -> errata[]).
+    const errataFile = path.join(cloud, a.version, 'entities', 'errata', `${category}.json`);
+    const result = composeEntityFile(extract, read(path.join(cloud, a.version, 'entities', `${category}.json`)), existsSync(errataFile) ? read(errataFile) : {});
     errors.push(...result.errors.map(e => ({ category, ...e })));
     files.push([category, result.file]);
   }

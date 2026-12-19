@@ -53,13 +53,17 @@ function checkValue(v, at, errors) {
 export function validateEntityItem(category, item, { withExplanation = false, commit } = {}) {
   const errors = [], at = `/items/${item?.id ?? '?'}`;
   if (!item || typeof item !== 'object') return [{ path: at, message: 'item 必須是物件' }];
-  const allowed = ['id', 'key', 'name', 'source', 'values', ...(withExplanation ? ['explanation', 'errata'] : [])];
+  const allowed = ['id', 'key', 'name', 'official', 'source', 'values', ...(withExplanation ? ['explanation', 'errata'] : [])];
   for (const k of Object.keys(item)) if (!allowed.includes(k)) errors.push({ path: `${at}/${k}`, message: '多餘欄位' });
   if (typeof item.key !== 'string' || !KEY.test(item.key)) errors.push({ path: `${at}/key`, message: 'key 格式錯誤' });
   else if (item.id !== `darktide:${ENTITY_CATEGORIES[category]}:${item.key}`) errors.push({ path: `${at}/id`, message: 'id 必須由類別與 key 組成' });
   const n = item.name;
   if (!n || typeof n.en !== 'string' || !n.en || !(n.zh === null || typeof n.zh === 'string' && n.zh) || !['official', 'internal'].includes(n.origin) || Object.keys(n).length !== 3)
     errors.push({ path: `${at}/name`, message: 'name 必須是 {en,zh|null,origin}' });
+  // official: the game's own description text, when the entity has one.
+  const o = item.official;
+  if (Object.hasOwn(item, 'official') && (!o || typeof o !== 'object' || Object.keys(o).length !== 2 || !['en', 'zh'].every(k => o[k] === null || typeof o[k] === 'string' && o[k].length > 0) || (o.en === null && o.zh === null)))
+    errors.push({ path: `${at}/official`, message: 'official 必須是 {en,zh}，至少一個語系有文字' });
   const s = item.source;
   if (!s || typeof s.commit !== 'string' || !/^[0-9a-f]{40}$/.test(s.commit) || (commit && s.commit !== commit)) errors.push({ path: `${at}/source/commit`, message: 'source.commit 錯誤' });
   if (!Array.isArray(s?.files) || !s.files.length || !s.files.every(f => f && typeof f.path === 'string' && /^scripts\//.test(f.path) && Number.isInteger(f.line) && f.line > 0 && Object.keys(f).length === 2))
@@ -75,7 +79,8 @@ export function validateEntityItem(category, item, { withExplanation = false, co
     const e = item.explanation;
     const keys = ['effect', 'conditions', 'calculation', 'notes', 'extra'];
     if (!e || Object.keys(e).length !== keys.length || !keys.every(k => typeof e[k] === 'string') || !e.effect) errors.push({ path: `${at}/explanation`, message: 'explanation 必須有五節且 effect 非空' });
-    if (!Array.isArray(item.errata) || item.errata.length) errors.push({ path: `${at}/errata`, message: '實體類別 errata 必須是空陣列' });
+    if (!Array.isArray(item.errata)) errors.push({ path: `${at}/errata`, message: 'errata 必須是陣列' });
+    else item.errata.forEach((entry, i) => errors.push(...checkEntityErratum(item, entry, `${at}/errata/${i}`)));
   }
   return errors;
 }
@@ -91,6 +96,38 @@ export function validateEntityFile(category, file, { withExplanation = false } =
   if (ids.some((id, i) => i > 0 && !(ids[i - 1] < id))) errors.push({ path: '/items', message: 'items 必須依 id 遞增且不重複' });
   for (const item of file.items) errors.push(...validateEntityItem(category, item, { withExplanation, commit: file.sourceCommit }));
   return errors;
+}
+
+/**
+ * Entities carry only text errata: a wording or mechanic correction of the official
+ * description. The quote must appear verbatim in the official text, numbers in the
+ * correction must be backed by the item's values, and sources must be the item's own files.
+ */
+export function checkEntityErratum(item, entry, at) {
+  const errors = [], keys = ['kind', 'locale', 'official', 'corrected', 'sources'];
+  if (!entry || typeof entry !== 'object' || Object.keys(entry).some(k => !keys.includes(k)) || entry.kind !== 'text' || !['en', 'zh'].includes(entry.locale))
+    return [{ path: at, message: '實體勘誤必須是 {kind:"text",locale,official,corrected,sources}' }];
+  const official = item.official?.[entry.locale];
+  if (typeof entry.official !== 'string' || !entry.official.trim() || typeof official !== 'string' || !official.includes(entry.official))
+    errors.push({ path: `${at}/official`, message: '勘誤原文必須逐字出自官方文字' });
+  const corrected = typeof entry.corrected === 'string' ? entry.corrected.trim() : '';
+  if (!corrected || corrected === entry.official?.trim() || /\{[^}]*\}|%[sd]|TODO|TBD|FIXME|<[^>]*>/i.test(corrected))
+    errors.push({ path: `${at}/corrected`, message: '更正文字必須非空、不同於原文且無佔位文字' });
+  else {
+    const bad = unbackedNumbers(corrected, item.values?.fields ?? {});
+    if (bad.length) errors.push({ path: `${at}/corrected`, message: `更正數字無法由 values 推導：${bad.join('、')}` });
+  }
+  const own = new Set((item.source?.files ?? []).map(f => f.path));
+  if (!Array.isArray(entry.sources) || !entry.sources.length || !entry.sources.every(x => x && Object.keys(x).length === 2 && own.has(x.path) && Number.isInteger(x.line) && x.line > 0))
+    errors.push({ path: `${at}/sources`, message: '勘誤來源必須是項目本身的原始碼檔案 [{path,line}]' });
+  return errors;
+}
+
+/** Official description text for a loc key; undefined when it does not resolve. */
+export function entityOfficial(text, locKey) {
+  const v = locKey ? text.lookup(locKey) : null;
+  if (!v || v.conflict || (!v.en && !v.zh)) return undefined;
+  return { en: v.en || null, zh: v.zh || null };
 }
 
 /** Shared name policy: official text when the loc key resolves in both locales. */
@@ -179,14 +216,15 @@ export function checkEntityExplanation(item, explanation) {
   return errors;
 }
 /** Compose a published data file from an extract and an id->explanation map. */
-export function composeEntityFile(extract, explanations) {
+export function composeEntityFile(extract, explanations, errata = {}) {
   const errors = [], items = [];
   for (const item of extract.items) {
     const e = explanations[item.id];
     if (!e) { errors.push({ path: `/items/${item.id}`, message: '缺少說明' }); continue; }
     errors.push(...checkEntityExplanation(item, e));
-    items.push({ ...item, explanation: Object.fromEntries(EXPLANATION_KEYS.map(k => [k, e[k]])), errata: [] });
+    items.push({ ...item, explanation: Object.fromEntries(EXPLANATION_KEYS.map(k => [k, e[k]])), errata: errata[item.id] ?? [] });
   }
+  for (const id of Object.keys(errata)) if (!extract.items.some(i => i.id === id)) errors.push({ path: `/items/${id}`, message: '勘誤沒有對應的擷取項目' });
   for (const id of Object.keys(explanations)) if (!extract.items.some(i => i.id === id)) errors.push({ path: `/items/${id}`, message: '說明沒有對應的擷取項目' });
   const file = { schemaVersion: ENTITY_SCHEMA_VERSION, category: extract.category, gameVersion: extract.gameVersion, sourceCommit: extract.sourceCommit, textBatch: extract.textBatch, items };
   errors.push(...validateEntityFile(extract.category, file, { withExplanation: true }));

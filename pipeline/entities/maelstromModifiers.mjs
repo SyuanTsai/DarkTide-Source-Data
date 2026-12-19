@@ -5,12 +5,12 @@
 // distances and detection radius multipliers. Values come only from static
 // Lua reads; unresolved values stay unknown.
 import { createSkillResolver } from '../lib/skill-lua.mjs';
-import { entityId, entityName, known, unknownValue } from '../lib/entities.mjs';
+import { entityId, entityName, entityOfficial, known, unknownValue } from '../lib/entities.mjs';
 import { literalValue, uniqueFiles } from './difficulties.mjs';
 import { tokenizeLua } from '../lib/lua-static-reader.mjs';
 import { GRUDGE_CONFIGS, callPaths, flattenView, literalTableView, pinned, resolverView, viewGet, viewKeys, viewValue } from './grudge-static.mjs';
 
-export const scriptVersion = '1.0.0';
+export const scriptVersion = '1.1.0';
 const CIRCUMSTANCES = 'scripts/settings/circumstance/circumstance_templates.lua';
 const FLASH = 'scripts/settings/circumstance/templates/flash_mission_circumstance_template.lua';
 const MUTATORS = 'scripts/settings/mutator/mutator_templates.lua';
@@ -122,7 +122,9 @@ export async function build({ reader, text, envelope }) {
     }
     const title = viewGet(t, 'ui', 'display_name');
     const name = entityName(text, title?.kind === 'literal' ? title.value : null, key);
-    items.push({ id: entityId('maelstromModifiers', key), key, name, source: { commit: envelope.sourceCommit, files: uniqueFiles(files) }, values: { fields } });
+    const description = viewGet(t, 'ui', 'description');
+    const official = entityOfficial(text, description?.kind === 'literal' ? description.value : null);
+    items.push({ id: entityId('maelstromModifiers', key), key, name, ...(official ? { official } : {}), source: { commit: envelope.sourceCommit, files: uniqueFiles(files) }, values: { fields } });
   }
   return { items, problems };
 }

@@ -5,7 +5,8 @@ import { validateEntityItem } from '../../pipeline/lib/entities.mjs';
 
 const COMMIT = '185d23f0469d9e90bf3db0f91dae99052ff35935';
 const reader = files => ({ exists: p => p in files, read: p => files[p], list: () => [] });
-const text = { lookup: k => k === 'loc_circumstance_flash_mission_01_title' ? { en: 'Maelstrom One', zh: '漩渦一' } : null };
+const text = { lookup: k => k === 'loc_circumstance_flash_mission_01_title' ? { en: 'Maelstrom One', zh: '漩渦一' }
+  : k === 'loc_circumstance_flash_mission_01_description' ? { en: 'Waves of Specialist Enemies.', zh: '專家敵人波次。' } : null };
 const C = 'scripts/settings/circumstance/';
 const M = 'scripts/settings/mutator/';
 
@@ -46,6 +47,7 @@ local circumstance_templates = {
 			"mutator_missing",
 		},
 		ui = {
+			description = "loc_circumstance_flash_mission_01_description",
 			display_name = "loc_circumstance_flash_mission_01_title",
 		},
 	},
@@ -166,6 +168,9 @@ test('maelstromModifiers reads flash circumstances and their mutators', async ()
   const f = m.flash_mission_01.values.fields;
   assert.equal(m.flash_mission_01.id, 'darktide:maelstrom_modifier:flash_mission_01');
   assert.deepEqual(m.flash_mission_01.name, { en: 'Maelstrom One', zh: '漩渦一', origin: 'official' });
+  // The description loc key becomes the entity's official text; an entity without one has none.
+  assert.deepEqual(m.flash_mission_01.official, { en: 'Waves of Specialist Enemies.', zh: '專家敵人波次。' });
+  assert.equal(Object.hasOwn(m.high_flash_mission_01, 'official'), false);
   assert.deepEqual(f.mutators, { value: ['mutator_waves_of_specials', 'mutator_darkness_los', 'mutator_missing'] });
   assert.deepEqual(f.waves_of_specials_specials_timer_modifier, { value: 0.75 });
   assert.deepEqual(f.waves_of_specials_max_alive_specials_multiplier, { value: 1.6, unit: 'multiplier' });

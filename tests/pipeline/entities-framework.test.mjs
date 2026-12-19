@@ -106,3 +106,26 @@ test('UnitE06 a 1.3.0 version directory requires every entity file and backed nu
     assert.ok(checkVersionDir(dir, '1.3.0').errors.some(e => e.path === '/modes.json'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Scenario: an entity carries the game's description text. Purpose: official is optional, but when present it must hold text.
+test('UnitE07 entity official text is optional and must hold text', () => {
+  const x = { ...item('a', {}), official: { en: 'Extra barrels.', zh: '額外爆桶。' } };
+  assert.deepEqual(validateEntityFile('difficulties', extract([x])), []);
+  assert.ok(validateEntityFile('difficulties', extract([{ ...x, official: { en: null, zh: null } }])).some(e => e.path.endsWith('/official')));
+  assert.ok(validateEntityFile('difficulties', extract([{ ...x, official: { en: 'a' } }])).some(e => e.path.endsWith('/official')));
+});
+
+// Scenario: text errata on a published entity. Purpose: accept verbatim quotes with own sources; reject unbacked numbers, foreign sources and missing official text.
+test('UnitE08 entity text errata follow the text erratum rules', () => {
+  const base = { ...item('a', { cooldown: { value: 0.8 } }), official: { en: 'Extra barrels. Cooldown reduced.', zh: null } };
+  const entry = (patch = {}) => ({ kind: 'text', locale: 'en', official: 'Extra barrels.', corrected: 'Empty barrels are removed; cooldown drops by 20%.', sources: [{ path: 'scripts/settings/difficulty/danger_settings.lua', line: 9 }], ...patch });
+  const compose = errata => composeEntityFile(extract([base]), { [base.id]: explanation('效果') }, { [base.id]: errata });
+  assert.deepEqual(compose([entry()]).errors, []);
+  assert.deepEqual(compose([entry()]).file.items[0].errata, [entry()]);
+  assert.ok(compose([entry({ corrected: 'Lasts 7 seconds.' })]).errors.some(e => /values/.test(e.message)));
+  assert.ok(compose([entry({ sources: [{ path: 'scripts/other.lua', line: 1 }] })]).errors.some(e => e.path.endsWith('/sources')));
+  assert.ok(compose([entry({ official: 'Not in the text.' })]).errors.some(e => e.path.endsWith('/official')));
+  assert.ok(compose([entry({ locale: 'zh' })]).errors.some(e => e.path.endsWith('/official')));
+  assert.ok(compose([{ ...entry(), valueRefs: ['/x'] }]).errors.length > 0);
+  assert.ok(composeEntityFile(extract([base]), { [base.id]: explanation('效果') }, { 'darktide:difficulty:zz': [entry()] }).errors.some(e => /勘誤沒有對應/.test(e.message)));
+});

@@ -116,7 +116,7 @@ exit 0 表示完成；exit 1 表示候選檔變動、版本倒退、資料驗證
 schema 1.3.0 保留 skills／weapons／blessings／terms 的 1.2.0 形狀，另外每個版本目錄必須有 11 個單一實體檔：perks、stimms、enemies、events、havocModifiers、maelstromModifiers、blightMarks、bossPools、difficulties、encounters、modes。共用格式與檢查在 `lib/entities.mjs`，各類 extractor 在 `entities/<類別>.mjs`。
 
 - `node pipeline/extract-entities.mjs [--category a,b]`：依 Lua registry 選取項目，數值只來自靜態讀取；無法解析時輸出 `{value:null, unknown}`。用來計算數值的 Lua helper 以 sha256 釘選，內容變更時欄位變為 unknown 並回報 problem，需重新審查後更新釘選。
-- 說明放在 cloud 目錄的 `<版本>/entities/<類別>.json`（id → 五節說明）。只描述單一實體，不寫組合情境或關係圖；errata 固定為空陣列。
+- 說明放在 cloud 目錄的 `<版本>/entities/<類別>.json`（id → 五節說明）。只描述單一實體，不寫組合情境或關係圖。實體可帶選填 `official`（遊戲本身的說明文字，例如 maelstrom 的 `ui.description`）。errata 只接受文字勘誤 `{kind:"text",locale,official,corrected,sources}`，放在 `<版本>/entities/errata/<類別>.json`（id → errata[]，檔案可省略）；official 須逐字出自項目官方文字、更正數字須可由 values 推導、sources 須是項目本身的 source.files。
 - `node pipeline/write-entities.mjs --version <版本>`：檢查每個說明的阿拉伯數字都能由該項 values（原值、絕對值、百分比或補數形式）推導，全部通過才寫入；同時把該版本四個 1.2.0 檔的檔頭提升為 1.3.0，並在該版本為 current 時更新 current.json。
 - validate 對 1.3.0 版本目錄檢查 11 個檔的形狀、檔頭一致性與數字來源。
 
