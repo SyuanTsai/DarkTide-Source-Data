@@ -62,8 +62,8 @@ test('UnitT10_workflow gates notification and scopes token', () => {
   assert.match(text, /BEFORE: \$\{\{ github\.event\.before \}\}/);
   assert.match(text, /AFTER: \$\{\{ github\.event\.after \}\}/);
   assert.match(text, /if: steps\.changes\.outputs\.changed == 'true'/);
-  assert.equal((text.match(/secrets\.WEB_HANDOFF_TOKEN/g) || []).length, 1);
-  assert.match(text, /GH_TOKEN: \$\{\{ secrets\.WEB_HANDOFF_TOKEN \}\}/);
+  assert.equal((text.match(/secrets\.GH_DARKTIDE_WEB_DEPLOY_DISPATCH_SOURCE_DATA_PAT/g) || []).length, 1);
+  assert.match(text, /GH_TOKEN: \$\{\{ secrets\.GH_DARKTIDE_WEB_DEPLOY_DISPATCH_SOURCE_DATA_PAT \}\}/);
   assert.match(text, /persist-credentials: false/);
 });
 
